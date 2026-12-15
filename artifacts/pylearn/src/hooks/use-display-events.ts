@@ -42,6 +42,11 @@ export interface AdventureState {
   generation: number; // increments on every resetState — forces SpriteElement remount
 }
 
+// Keep the DOM small on older classroom laptops: a `say()` or `show()` inside a
+// long loop would otherwise add thousands of nodes / Plotly charts.
+const MAX_STORY_MESSAGES = 200;
+const MAX_DISPLAY_MESSAGES = 50;
+
 const INITIAL_ADVENTURE: AdventureState = {
   background: null,
   sprites: {},
@@ -139,7 +144,7 @@ export function useDisplayEvents(filterUserId?: string) {
                 color: data.color as string | undefined,
                 size: data.size as number | undefined,
                 background: data.background as string | undefined,
-              }],
+              }].slice(-MAX_STORY_MESSAGES),
             }));
             break;
           case 'ask':
@@ -152,6 +157,10 @@ export function useDisplayEvents(filterUserId?: string) {
                 background: data.background as string | undefined,
               },
             }));
+            break;
+          case 'ask_done':
+            // The program got its answer — hide the question box.
+            setAdventureState((prev) => ({ ...prev, question: null }));
             break;
           case 'show_text': {
             const name = data.name as string;
@@ -196,7 +205,7 @@ export function useDisplayEvents(filterUserId?: string) {
             return updated;
           }
         }
-        return [...prev, event];
+        return [...prev, event].slice(-MAX_DISPLAY_MESSAGES);
       });
     });
 
