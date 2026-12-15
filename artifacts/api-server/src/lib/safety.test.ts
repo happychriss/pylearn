@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { safeScriptFilename, isUnsafePathSegment, getSafeReturnTo } from "./safety";
+import { safeScriptFilename, isUnsafePathSegment, getSafeReturnTo, shadowedModuleName } from "./safety";
 
 test("safeScriptFilename keeps ordinary names", () => {
   assert.equal(safeScriptFilename("main.py"), "main.py");
@@ -50,4 +50,13 @@ test("getSafeReturnTo only allows same-origin absolute paths", () => {
   assert.equal(getSafeReturnTo("relative"), "/");
   assert.equal(getSafeReturnTo(""), "/");
   assert.equal(getSafeReturnTo(undefined), "/");
+});
+
+test("shadowedModuleName flags files that would hide a real module", () => {
+  assert.equal(shadowedModuleName("random.py"), "random");
+  assert.equal(shadowedModuleName("Turtle.py"), "turtle");
+  assert.equal(shadowedModuleName("pylearn.py"), "pylearn");
+  assert.equal(shadowedModuleName("my_random.py"), null);
+  assert.equal(shadowedModuleName("lesson1.py"), null);
+  assert.equal(shadowedModuleName(42), null);
 });

@@ -445,6 +445,15 @@ export const AssignPromptToStudentBody = zod.object({
   studentId: zod.string(),
 });
 
+export const AssignPromptToStudentResponse = zod.object({
+  id: zod.number(),
+  userId: zod.string(),
+  filename: zod.string(),
+  content: zod.string(),
+  createdAt: zod.date(),
+  updatedAt: zod.date(),
+});
+
 /**
  * @summary Get current AI mode for student workspace
  */

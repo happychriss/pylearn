@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, usersTable, filesTable, promptTemplatesTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/requireAdmin";
 
@@ -67,12 +67,22 @@ router.post("/admin/prompts/:id/assign", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Student not found" });
     return;
   }
-  // Store as a .prompt file so the sidebar can differentiate
+  // Store as a .prompt file so the sidebar can differentiate. Slashes in the
+  // title would turn into odd paths, so replace them.
+  const filename = `${prompt.title.replace(/[\\/]/g, "-")}.prompt`;
+  const [existing] = await db
+    .select()
+    .from(filesTable)
+    .where(and(eq(filesTable.userId, studentId), eq(filesTable.filename, filename)));
+  if (existing) {
+    res.status(200).json({ ...existing, alreadyAssigned: true });
+    return;
+  }
   const [file] = await db
     .insert(filesTable)
     .values({
       userId: studentId,
-      filename: `${prompt.title}.prompt`,
+      filename,
       content: prompt.content,
     })
     .returning();

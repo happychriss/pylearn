@@ -17,6 +17,7 @@ router.get("/cheatsheets/active", async (req, res): Promise<void> => {
 router.get("/cheatsheets/:id", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Not authenticated" }); return; }
   const id = parseInt(req.params.id);
+  if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [sheet] = await db.select().from(cheatSheetsTable).where(eq(cheatSheetsTable.id, id));
   if (!sheet) { res.status(404).json({ error: "Not found" }); return; }
   res.json(sheet);

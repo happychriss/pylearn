@@ -346,16 +346,38 @@ export default function AdminDashboard() {
     if (!studentAccounts || studentAccounts.length === 0) return;
     setAssigningAll(programId);
     try {
-      await Promise.all(studentAccounts.map(account =>
-        fetch(`/api/admin/programs/${programId}/assign`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ studentId: account.id }),
-        })
-      ));
+      // Check every response: on classroom WiFi some requests can fail, and the
+      // teacher must know which students did not get the program.
+      const results = await Promise.all(studentAccounts.map(async account => {
+        try {
+          const res = await fetch(`/api/admin/programs/${programId}/assign`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ studentId: account.id }),
+          });
+          if (!res.ok) return { account, status: 'failed' as const };
+          const body = await res.json().catch(() => ({}));
+          return { account, status: body?.alreadyAssigned ? 'skipped' as const : 'sent' as const };
+        } catch {
+          return { account, status: 'failed' as const };
+        }
+      }));
+      const sent = results.filter(r => r.status === 'sent').length;
+      const skipped = results.filter(r => r.status === 'skipped').length;
+      const failed = results.filter(r => r.status === 'failed');
       setAssigningProgram(null);
-      toast({ title: 'Assigned!', description: `Program sent to all ${studentAccounts.length} students` });
+      const parts = [`Sent to ${sent} student${sent === 1 ? '' : 's'}`];
+      if (skipped) parts.push(`${skipped} already had it`);
+      if (failed.length) {
+        toast({
+          title: 'Some students did not get it',
+          description: `${parts.join(', ')}. Failed: ${failed.map(f => f.account.displayName).join(', ')} — try again.`,
+          variant: 'destructive',
+        });
+      } else {
+        toast({ title: 'Assigned!', description: parts.join(', ') });
+      }
     } finally {
       setAssigningAll(null);
     }
@@ -379,7 +401,10 @@ export default function AdminDashboard() {
     });
     if (res.ok) {
       setAssigningProgram(null);
-      toast({ title: 'Assigned!', description: `Program sent to ${studentName}` });
+      const body = await res.json().catch(() => ({}));
+      toast(body?.alreadyAssigned
+        ? { title: 'Already there', description: `${studentName} already has this file — their version was kept` }
+        : { title: 'Assigned!', description: `Program sent to ${studentName}` });
     } else {
       toast({ title: 'Error', description: 'Could not assign program', variant: 'destructive' });
     }
@@ -491,7 +516,10 @@ export default function AdminDashboard() {
     });
     if (res.ok) {
       setAssigningPrompt(null);
-      toast({ title: 'Assigned!', description: `Prompt sent to ${studentName}` });
+      const body = await res.json().catch(() => ({}));
+      toast(body?.alreadyAssigned
+        ? { title: 'Already there', description: `${studentName} already has this prompt` }
+        : { title: 'Assigned!', description: `Prompt sent to ${studentName}` });
     } else {
       toast({ title: 'Error', description: 'Could not assign prompt', variant: 'destructive' });
     }
