@@ -4,7 +4,7 @@ PyLearn is a classroom Python IDE for kids aged 11 to 14. Development runs **nat
 
 ## Session start
 
-1. Read `requirements.md` (what is being built and its status) and `VISION.md` (what matters).
+1. Read `requirements.md` (what is being built and its status).
 2. Read `knowledge/architecture.md` and `knowledge/pylearn-library.md`.
 3. Skim `skills/` for the task at hand (deploys: `skills/fly-deployment.md`).
 
@@ -60,7 +60,7 @@ Claude asks Chriss first for:
 
 Never: push to `main`, force-push, `git reset --hard`, or `drizzle-kit push --force`. `.claude/settings.json` enforces most of this, and GitHub branch protection does the rest.
 
-## Teaching rules (from VISION.md)
+## Teaching rules
 
 - Students never start from a blank editor.
 - The AI explains rather than solves.

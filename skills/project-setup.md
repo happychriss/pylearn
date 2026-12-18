@@ -12,7 +12,6 @@ The git repo (`~/Projects/ClaudeCode/junior-uni/src` on donald) is the project r
 ```
 src/
 ├── CLAUDE.md        # Session start, environments, standing approvals
-├── VISION.md        # What matters and what doesn't
 ├── requirements.md  # Functional specification and feature status
 ├── knowledge/       # Curated learned notes: confirmed working config derived from docs + experiment
 ├── skills/          # Reusable Claude skills (this file lives here)
