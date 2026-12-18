@@ -188,4 +188,4 @@ That last point — **critically evaluating AI** — is treated as a first-class
 
 ## Status
 
-Active classroom use. Built for a group of ~14 students, 11–14 years old.
+In classroom use, for students aged 11–14.

@@ -7,7 +7,7 @@ description: Working conventions for this project — folder structure, knowledg
 
 ## 1. Folder Structure
 
-The git repo (`~/Projects/ClaudeCode/junior-uni/src` on donald) is the project root:
+The git repo is the project root:
 
 ```
 src/
@@ -19,7 +19,7 @@ src/
 └── lib/             # Shared libraries
 ```
 
-`external-docs/` (raw reference material, read-only) lives one level up in `junior-uni/`, outside git.
+`external-docs/` (raw reference material, read-only) lives one level up, outside git.
 
 Create any missing folders. Do not create a README in `docs/` or `knowledge/` — the files are self-describing.
 
@@ -66,9 +66,9 @@ When the user adds a file to `external-docs/`:
 
 ---
 
-## 4. Local Environment (donald)
+## 4. Local Environment
 
-Development runs natively on donald (Ubuntu, no container). The commands are in `CLAUDE.md` under "Local dev on donald". One-time setup, already done on 2026-12-18:
+Development runs natively on a Linux dev machine (no container). The commands are in `CLAUDE.md` under "Local development". One-time setup, already done on 2026-12-18:
 
 - Node 22 via nvm, pnpm 10. Run `pnpm install` from the repo root.
 - Postgres runs as a system service. Create the local DB as the login user: `createdb pylearn`, then `pnpm --filter @workspace/db run push` with `DATABASE_URL=postgresql:///pylearn?host=/var/run/postgresql`.

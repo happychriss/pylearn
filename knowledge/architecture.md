@@ -1,7 +1,7 @@
 # PyLearn — Architecture Reference
 
 ## What It Is
-Classroom Python learning platform for ~14-year-olds. Students write Python in a browser IDE, run it, and see output (terminal, charts, drawings, adventure scenes) in real time. Teachers manage accounts and monitor progress. Deployed on Fly.io (single machine, auto-stop when idle).
+Classroom Python learning platform for 11–14-year-olds. Students write Python in a browser IDE, run it, and see output (terminal, charts, drawings, adventure scenes) in real time. Teachers manage accounts and monitor progress. Deployed on Fly.io (single machine, auto-stop when idle).
 
 ---
 
@@ -268,4 +268,4 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - `kill_signal = SIGTERM` (10 s): the server tells browsers "restarting" and stops programs cleanly. Health check on `/api/healthz`. `tini` is PID 1 in the image to reap zombie processes.
 - `fly logs` shows `[health] event loop lag ...` lines when the server gets sluggish (p99 > 200 ms per minute).
 - Secrets: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL`
-- Local dev: see "Local dev on donald" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)
+- Local dev: see "Local development" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)
