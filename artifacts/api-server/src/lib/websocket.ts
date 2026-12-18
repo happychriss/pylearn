@@ -236,12 +236,20 @@ export function setupWebSocket(server: Server) {
         if (markOnline(auth.userId)) {
           broadcastToAdmins({ type: "user-online", userId: auth.userId });
         }
+      }
+      authed = true;
+      const queued = pending.splice(0);
+      // A Run click that arrived while auth was pending has not started yet: reporting
+      // running=false for it would flip the student's button back to "Run" mid-start.
+      const queuedRun = queued.some((r) => {
+        try { return (JSON.parse(r.toString()) as { type?: unknown }).type === "run-code"; } catch { return false; }
+      });
+      for (const raw of queued) handleRaw(raw);
+      if (auth && !queuedRun) {
         // Tell the (re)connected tab whether a program is still running, so a run
         // that ended while the Wi-Fi was down does not leave the Run button stuck.
         safeSend(client, JSON.stringify({ type: "run-state", running: hasPtySession(auth.userId) }));
       }
-      authed = true;
-      for (const raw of pending.splice(0)) handleRaw(raw);
     }).catch((err) => {
       console.error("[websocket] connection setup failed:", err);
       authed = true;
@@ -363,10 +371,10 @@ function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
     }
 
     case "help-dismissed": {
-      broadcastToAdmins({
-        type: "help-dismissed",
-        helpId: msg.helpId,
-      });
+      // Only the teacher may clear help requests from the dashboard.
+      const helpId = Number(msg.helpId);
+      if (client.role !== "admin" || !Number.isInteger(helpId)) return;
+      broadcastToAdmins({ type: "help-dismissed", helpId });
       break;
     }
 

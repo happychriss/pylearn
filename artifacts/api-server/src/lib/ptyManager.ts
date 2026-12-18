@@ -66,31 +66,55 @@ function detectSandbox(): boolean {
 }
 export const SANDBOX_ENABLED = detectSandbox();
 
+const SWEEP_DIRS = ["/tmp", "/var/tmp", "/dev/shm"];
 const usedUids = new Set<number>();
+const UID_POOL_SIZE = MAX_CONCURRENT_SESSIONS + 10;
+// Round-robin, so a uid that was just released is not handed straight to the next
+// student while anything of the previous run could still be around.
+let nextUidOffset = 0;
 function allocateUid(): number | null {
-  for (let i = 0; i < MAX_CONCURRENT_SESSIONS + 10; i++) {
-    const uid = SANDBOX_UID_BASE + i;
+  for (let i = 0; i < UID_POOL_SIZE; i++) {
+    const uid = SANDBOX_UID_BASE + ((nextUidOffset + i) % UID_POOL_SIZE);
     if (!usedUids.has(uid)) {
       usedUids.add(uid);
+      nextUidOffset = (uid - SANDBOX_UID_BASE + 1) % UID_POOL_SIZE;
       return uid;
     }
   }
   return null;
 }
 
+/** Delete the run folder and everything the uid left in /tmp, /var/tmp and /dev/shm. */
+async function cleanUpUidFiles(uid: number, tmpDir: string): Promise<void> {
+  await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  for (const dir of SWEEP_DIRS) {
+    const entries = await fs.promises.readdir(dir).catch(() => [] as string[]);
+    for (const name of entries) {
+      const full = path.join(dir, name);
+      const st = await fs.promises.lstat(full).catch(() => null);
+      if (st && st.uid === uid) await fs.promises.rm(full, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
 /**
- * Kill every process owned by a sandbox uid, then free the uid for reuse.
+ * Kill every process owned by a sandbox uid, delete its files, then free the uid.
  * `kill -9 -1` run *as that uid* signals all of its processes atomically in the
  * kernel (except the killer itself), which also catches forked children that left
- * the process group. Done async so the event loop never blocks.
+ * the process group. The uid is only handed out again once nothing of the old run
+ * is left, so one student can never read another student's leftovers.
+ * Done async so the event loop never blocks.
  */
-function killUidAndRelease(uid: number) {
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    usedUids.delete(uid);
+function killUidAndRelease(uid: number, tmpDir: string) {
+  let started = false;
+  const cleanThenRelease = () => {
+    if (started) return;
+    started = true;
+    cleanUpUidFiles(uid, tmpDir)
+      .catch((err) => console.error(`[ptyManager] cleanup for uid ${uid} failed:`, err))
+      .finally(() => usedUids.delete(uid));
   };
+  const quarantine = () => setTimeout(cleanThenRelease, 60_000).unref();
   try {
     const killer = spawnChild(
       "setpriv",
@@ -100,13 +124,13 @@ function killUidAndRelease(uid: number) {
     killer.on("error", (err) => {
       console.error(`[ptyManager] kill-by-uid failed for ${uid}:`, err);
       // Keep the uid quarantined for a while rather than handing it out dirty.
-      setTimeout(release, 60_000).unref();
+      quarantine();
     });
-    killer.on("exit", release);
-    setTimeout(release, 5_000).unref();
+    killer.on("exit", cleanThenRelease);
+    setTimeout(cleanThenRelease, 5_000).unref();
   } catch (err) {
     console.error(`[ptyManager] kill-by-uid spawn failed for ${uid}:`, err);
-    setTimeout(release, 60_000).unref();
+    quarantine();
   }
 }
 
@@ -115,10 +139,9 @@ function killUidAndRelease(uid: number) {
  * folder (/tmp, /var/tmp, /dev/shm — the last one is RAM). Each file is capped by
  * ulimit -f, so sweep anything a sandbox uid left there once its run is over.
  */
-const SWEEP_DIRS = ["/tmp", "/var/tmp", "/dev/shm"];
 function sweepSandboxLeftovers() {
   const lo = SANDBOX_UID_BASE;
-  const hi = SANDBOX_UID_BASE + MAX_CONCURRENT_SESSIONS + 10;
+  const hi = SANDBOX_UID_BASE + UID_POOL_SIZE;
   for (const dir of SWEEP_DIRS) {
     fs.readdir(dir, (err, entries) => {
       if (err) return;
@@ -255,14 +278,33 @@ function killProcessTree(session: PtySession) {
   // Python and every child it forked that stayed in the group.
   try {
     process.kill(-pid, "SIGKILL");
-  } catch {
-    // Group already gone — fall back to the leader.
-    try { session.process.kill("SIGKILL"); } catch { /* already dead */ }
+  } catch (err) {
+    // ESRCH: the group is gone, so the leader has exited and may already be reaped;
+    // its pid could belong to another process now, so never signal it then.
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") {
+      try { session.process.kill("SIGKILL"); } catch { /* already dead */ }
+    }
   }
   if (session.uid !== null) {
     const uid = session.uid;
     session.uid = null;
-    killUidAndRelease(uid);
+    killUidAndRelease(uid, session.tmpDir);
+  }
+}
+
+/** What a student sees when the program was killed by a signal. Exported for tests. */
+export function signalMessage(signal: number): string | null {
+  switch (signal) {
+    case 2: // SIGINT: Ctrl-C, Python exits with KeyboardInterrupt
+      return "\r\n[Program interrupted (Ctrl-C).]\r\n";
+    case 24: // SIGXCPU: CPU-time limit
+      return "\r\n[Program stopped — it used the computer's brain for too long. Is there a loop that never ends?]\r\n";
+    case 25: // SIGXFSZ: file-size limit
+      return "\r\n[Program stopped — it tried to write a file that is too big.]\r\n";
+    case 9: // SIGKILL: usually the memory limit
+      return "\r\n[Program stopped — it used too much memory.]\r\n";
+    default:
+      return `\r\n[Program stopped by the system (signal ${signal}).]\r\n`;
   }
 }
 
@@ -424,7 +466,7 @@ export function startPtySession(
     });
   } catch (err) {
     console.error(`[ptyManager] Failed to start run for user ${userId}:`, err);
-    if (uid !== null) killUidAndRelease(uid);
+    if (uid !== null) killUidAndRelease(uid, tmpDir);
     if (tmpDir) removeTmpDir(tmpDir, userId);
     onOutput("\r\n[Could not start your program — please try again.]\r\n");
     onExit(1);
@@ -487,14 +529,14 @@ export function startPtySession(
     const deadline = Date.now() + 500;
     const finish = () => {
       if (session.stopped) return; // a limit was hit while draining
-      if (signal) {
-        // Killed by the kernel: SIGXCPU (24) = CPU limit, SIGKILL (9) = out of memory.
-        const msg = signal === 24
-          ? "\r\n[Program stopped — it used the computer's brain for too long. Is there a loop that never ends?]\r\n"
-          : "\r\n[Program stopped — it used too much memory or computer power.]\r\n";
+      const msg = signal ? signalMessage(signal) : null;
+      if (msg) {
         try { onOutput(msg); } catch { /* gone */ }
       }
-      endSession(userId, session, exitCode ?? 0);
+      // node-pty reports exitCode 0 for a program killed by a signal: report the
+      // shell convention (128 + signal) instead, so the student never sees a green
+      // "[Exited with code 0]" after a crash.
+      endSession(userId, session, signal ? 128 + signal : (exitCode ?? 0));
     };
     session.drain = () => {
       clearTimeout(session.drainTimer);

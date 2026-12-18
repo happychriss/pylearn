@@ -67,6 +67,13 @@ console.log(`[ptyManager] student code sandbox: ${SANDBOX_ENABLED ? "per-run use
 const server = createServer(app);
 setupWebSocket(server);
 
+// A listen error (e.g. port already in use) is fatal: exit so the platform or the
+// dev script restarts cleanly instead of leaving a process that serves nothing.
+server.on("error", (err) => {
+  console.error("[server] fatal server error:", err);
+  process.exit(1);
+});
+
 server.listen(port, () => {
   console.log(`Server listening on port ${port}`);
 });

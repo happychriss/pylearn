@@ -156,7 +156,10 @@ function openConnection(path: string) {
   }
   conn.ws = ws;
 
+  // Handlers ignore events from a socket that has already been replaced (e.g. an old
+  // socket still CLOSING after a lost ping when reconnectNow opened a new one).
   ws.onopen = () => {
+    if (conn.ws !== ws) return;
     conn.reconnectDelay = MIN_RECONNECT_MS;
     setConnStatus(conn, 'connected');
     startHeartbeat(conn);
@@ -165,6 +168,7 @@ function openConnection(path: string) {
   };
 
   ws.onclose = () => {
+    if (conn.ws !== ws) return;
     stopHeartbeat(conn);
     setConnStatus(conn, 'disconnected');
     scheduleReconnect(conn, path);
@@ -175,6 +179,7 @@ function openConnection(path: string) {
   };
 
   ws.onmessage = (event) => {
+    if (conn.ws !== ws) return;
     try {
       const msg = JSON.parse(event.data) as Record<string, unknown>;
       // Any message proves the connection is alive.

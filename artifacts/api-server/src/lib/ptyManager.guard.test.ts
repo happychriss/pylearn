@@ -217,3 +217,11 @@ test("sandbox: fork bomb is contained and fully cleaned up on Stop", { skip: !pr
   assert.equal(processesOfUidRange(30000, 60), 0, "no sandbox processes should remain");
   await Promise.race([p, sleep(100)]);
 });
+
+test("signal messages: Ctrl-C and file-size limit are not reported as memory problems", async () => {
+  const { signalMessage } = await import("./ptyManager");
+  assert.match(signalMessage(2) ?? "", /interrupted/i);
+  assert.match(signalMessage(25) ?? "", /file/i);
+  assert.match(signalMessage(24) ?? "", /loop/i);
+  assert.match(signalMessage(9) ?? "", /memory/i);
+});
