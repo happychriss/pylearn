@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import path from "path";
 import cors from "cors";
+import compression from "compression";
 import cookieParser from "cookie-parser";
 import { authMiddleware } from "./middlewares/authMiddleware";
 import router from "./routes";
@@ -20,6 +21,10 @@ app.use("/api", router);
 // In production, serve the built SPA frontend
 if (process.env.NODE_ENV === "production") {
   const staticDir = path.resolve(__dirname, "..", "..", "pylearn", "dist", "public");
+  // The app bundle is several MB; gzip cuts it to roughly a quarter, which matters on
+  // weak Wi-Fi. Only the static files are compressed (registered after /api),
+  // so streamed AI answers and WebSockets are never buffered by the compressor.
+  app.use(compression());
   // Versioned assets (content-hashed filenames) can be cached indefinitely.
   // Everything else (including index.html) must not be cached so browsers
   // always fetch the latest entry point after a deploy.
