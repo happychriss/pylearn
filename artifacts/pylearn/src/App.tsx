@@ -23,7 +23,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Landing} />
-      <Route path="/workspace" component={StudentWorkspace} />
+      <Route path="/workspace"><StudentWorkspace /></Route>
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/student/:id" component={AdminWorkspaceView} />
       <Route path="/admin/demo-workspace" component={TeacherDemoWorkspace} />

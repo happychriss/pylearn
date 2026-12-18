@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BookOpen, Sparkles, Code2, Users, GraduationCap, ShieldCheck } from 'lucide-react';
 import { APP_VERSION } from '@/lib/version';
-import { useGetMyProfile } from '@workspace/api-client-react';
+import { useGetMyProfile, getGetMyProfileQueryKey } from '@workspace/api-client-react';
 import { setSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
 
@@ -100,7 +100,7 @@ export default function Landing() {
   const { t } = useTranslation();
   const { isAuthenticated, login, isLoading } = useAuth();
   const [, setLocation] = useLocation();
-  const { data: profile } = useGetMyProfile({ query: { enabled: isAuthenticated } });
+  const { data: profile } = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey(), enabled: isAuthenticated } });
 
   const [studentName, setStudentName] = useState('');
   const [pin, setPin] = useState('');

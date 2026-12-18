@@ -10,7 +10,7 @@ import { AiPanel } from '@/components/workspace/AiPanel';
 import { AiChatPanel } from '@/components/workspace/AiChatPanel';
 import { Terminal } from '@/components/workspace/Terminal';
 import { OutputPanel } from '@/components/workspace/OutputPanel';
-import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets } from '@workspace/api-client-react';
+import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
 import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2 } from 'lucide-react';
@@ -35,10 +35,10 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const { t } = useTranslation();
   const { user, isLoading, isAuthenticated } = useAuth();
   const [, setLocation] = useLocation();
-  const { data: profile, refetch: refetchProfile } = useGetMyProfile({ query: { enabled: isAuthenticated } });
-  const { data: files } = useListFiles({}, { query: { enabled: isAuthenticated, refetchInterval: 5000 } });
-  const { data: aiConfig, refetch: refetchAiConfig } = useGetStudentAiConfig({ query: { enabled: isAuthenticated, refetchInterval: 10000 } });
-  const { data: activeSheets = [], refetch: refetchSheets } = useListActiveCheatSheets({ query: { enabled: isAuthenticated, refetchInterval: 60000, staleTime: 0, refetchIntervalInBackground: true } });
+  const { data: profile, refetch: refetchProfile } = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey(), enabled: isAuthenticated } });
+  const { data: files } = useListFiles({}, { query: { queryKey: getListFilesQueryKey({}), enabled: isAuthenticated, refetchInterval: 5000 } });
+  const { data: aiConfig, refetch: refetchAiConfig } = useGetStudentAiConfig({ query: { queryKey: getGetStudentAiConfigQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
+  const { data: activeSheets = [], refetch: refetchSheets } = useListActiveCheatSheets({ query: { queryKey: getListActiveCheatSheetsQueryKey(), enabled: isAuthenticated, refetchInterval: 60000, staleTime: 0, refetchIntervalInBackground: true } });
   const updateFile = useUpdateFile();
   const helpReq = useCreateHelpRequest();
 
@@ -120,7 +120,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     const rejoin = () => { emit('join-room', { room: user.id }); refetchSheets(); };
     rejoin();
     const cleanup = onConnect(rejoin);
-    return cleanup;
+    return () => { cleanup(); };
   }, [user?.id, emit, onConnect, refetchSheets]);
 
   useEffect(() => {
@@ -433,9 +433,9 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               {[profile?.firstName ?? (user as { firstName?: string } | null)?.firstName, profile?.lastName ?? (user as { lastName?: string } | null)?.lastName].filter(Boolean).join(' ') || 'Student'}
             </span>
             {wsStatus === 'connected' ? (
-              <Wifi size={14} className="text-green-500" title="Connected" />
+              <Wifi size={14} className="text-green-500" aria-label="Connected"><title>Connected</title></Wifi>
             ) : (
-              <WifiOff size={14} className="text-red-400 animate-pulse" title="Connecting…" />
+              <WifiOff size={14} className="text-red-400 animate-pulse" aria-label="Connecting…"><title>Connecting…</title></WifiOff>
             )}
           </div>
           {teacherViewing && (

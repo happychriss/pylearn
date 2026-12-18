@@ -4,7 +4,7 @@ import { useAuth } from '@workspace/auth-web';
 import { useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
-import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet } from '@workspace/api-client-react';
+import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -71,12 +71,12 @@ function CheatSheetsTab() {
   };
 
   const handleToggle = (id: number) => {
-    toggleSheet.mutate({ id }, { onSuccess: refetch });
+    toggleSheet.mutate({ id }, { onSuccess: () => { refetch(); } });
   };
 
   const handleDelete = (id: number) => {
     if (!confirm(t('admin.sheets_delete_confirm'))) return;
-    deleteSheet.mutate({ id }, { onSuccess: refetch });
+    deleteSheet.mutate({ id }, { onSuccess: () => { refetch(); } });
   };
 
   if (editing !== null) {
@@ -173,16 +173,16 @@ export default function AdminDashboard() {
   const [, setLocation] = useLocation();
 
   const queryClient = useQueryClient();
-  const { data: students } = useListStudents({ query: { enabled: isAuthenticated, refetchInterval: 10000 } });
-  const { data: requests } = useListHelpRequests({ query: { enabled: isAuthenticated, refetchInterval: 10000 } });
+  const { data: students } = useListStudents({ query: { queryKey: getListStudentsQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
+  const { data: requests } = useListHelpRequests({ query: { queryKey: getListHelpRequestsQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
   const dismissReq = useDismissHelpRequest();
-  const { data: studentAccounts, refetch: refetchAccounts } = useListStudentAccounts({ query: { enabled: isAuthenticated, refetchInterval: 10000 } });
+  const { data: studentAccounts, refetch: refetchAccounts } = useListStudentAccounts({ query: { queryKey: getListStudentAccountsQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
   const createStudent = useCreateStudentAccount();
   const togglePause = useToggleStudentPause();
   const deleteStudent = useDeleteStudentAccount();
   const updateCredits = useUpdateStudentCredits();
 
-  const { data: aiConfig, isLoading: configLoading } = useGetAiConfig({ query: { enabled: isAuthenticated } });
+  const { data: aiConfig, isLoading: configLoading } = useGetAiConfig({ query: { queryKey: getGetAiConfigQueryKey(), enabled: isAuthenticated } });
   const updateConfig = useUpdateAiConfig();
   const { on } = useWebSocket('/api/ws');
 
