@@ -40,7 +40,7 @@ pnpm run typecheck
 pnpm --filter @workspace/api-server test
 ```
 
-For changes to running code, terminals, WebSockets or AI: also start the app locally and try it in the browser.
+For changes to running code, terminals, WebSockets or AI: also start the app locally and try it in the browser, and run the relevant scenarios from `docs/test-scenarios.md` (chaos class, old laptop, server restart).
 
 ## Standing approvals (auto mode)
 
@@ -51,10 +51,11 @@ Claude may do these without asking first:
 - Read and write the **local** database and push the schema to it.
 - Read-only access to production on Fly.io: `fly logs`, `fly status`, and `SELECT` queries on `pylearn-db`.
 - Edit `knowledge/`, `skills/`, `requirements.md` and this file to keep them current.
+- **Merge a PR** (= deploy) when typecheck, tests, a code review and the functional tests in `docs/test-scenarios.md` are green, and no lesson is running. Watch the deploy afterwards and check that the app answers.
 
 Claude asks the maintainer first for:
 
-- **Merging a PR**, because that deploys to production.
+- Merging anything that is not fully green, or anything that costs money (for example a bigger Fly VM).
 - Any write to production: `fly deploy`, `fly secrets`, `fly machine` changes, or any DB change on Fly.io.
 - Deleting data or files outside the repo.
 
