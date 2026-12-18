@@ -5,7 +5,7 @@ Classroom Python learning platform for ~14-year-olds. Students write Python in a
 
 ---
 
-## Monorepo Layout (`/workspace/src/`)
+## Monorepo Layout (repo root)
 
 ```
 artifacts/
@@ -254,4 +254,4 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - DB: Fly Postgres (`pylearn-db`, machine `286d552a530328`) attached via `DATABASE_URL`; configured with **autostart=true / autostop=true** — wakes automatically when the app receives traffic, sleeps when idle. No manual DB start needed before deploys.
 - Volume: `pylearn_data` mounted at `/data` for adventure image uploads
 - Secrets: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL`
-- Local dev: `LOCAL_AUTH=true DATABASE_URL=postgresql://ubuntu:dev@localhost/pylearn PORT=8080 SESSION_SECRET=local-dev-secret node artifacts/api-server/dist/index.cjs`
+- Local dev: see "Local dev on donald" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)

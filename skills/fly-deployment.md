@@ -5,26 +5,22 @@ description: Everything needed to deploy, manage, and debug PyLearn on Fly.io â€
 
 # Fly.io Deployment â€” PyLearn
 
-## CLI Setup (inside container)
+## CLI Setup (donald)
 
-fly CLI is installed at `~/.fly/bin/flyctl`.
+The fly CLI is installed at `~/.fly/bin/flyctl` (installed 2026-12-18 with the official `fly.io/install.sh`; it is not on PATH by default).
 
-**PATH** is permanently added in `~/.zshrc`:
-```
-export PATH="$HOME/.fly/bin:$PATH"
-```
-
-**Token** lives in `/workspace/src/.env.local` (gitignored):
-```
-FLY_API_TOKEN="FlyV1 ..."
-```
-
-`~/.zshrc` also sources `.env.local` on every shell start:
+The **token** lives in `.env.local` in the repo root (gitignored) as `FLY_API_TOKEN`. Load it into the current shell:
 ```bash
-[[ -f /workspace/src/.env.local ]] && set -a && source /workspace/src/.env.local && set +a
+set -a && source .env.local && set +a
+~/.fly/bin/flyctl status -a pylearn
+~/.fly/bin/flyctl logs -a pylearn --no-tail
 ```
 
-So after any new shell, `fly auth whoami` should work with no manual steps.
+Read-only DB query on production (runs inside the DB machine, `SU_PASSWORD` is set there):
+```bash
+~/.fly/bin/flyctl ssh console -a pylearn-db -C "sh -c 'PGPASSWORD=\$SU_PASSWORD psql -h localhost -p 5433 -U flypgadmin -d pylearn -c \"select filename from program_templates\"'"
+```
+Quoting through `ssh console -C` is fiddly. Piping a base64-encoded script into `sh` on the machine works reliably.
 
 **If the token has expired:** get a new one from fly.io/user/personal_access_tokens, update `FLY_API_TOKEN=` in `.env.local`. The value must be quoted because it contains a space: `FLY_API_TOKEN="FlyV1 ..."`.
 
