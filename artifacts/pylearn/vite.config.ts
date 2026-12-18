@@ -28,6 +28,14 @@ export default defineConfig({
     port,
     host: "0.0.0.0",
     allowedHosts: true,
+    // Local dev: forward API and WebSocket calls to the api-server (pnpm --filter @workspace/api-server dev).
+    // In production the api-server serves the built frontend itself, so no proxy is involved.
+    proxy: {
+      "/api": {
+        target: `http://localhost:${process.env.API_PORT || "8080"}`,
+        ws: true,
+      },
+    },
     fs: {
       strict: true,
       deny: ["**/.*"],

@@ -285,6 +285,7 @@ function SpriteElement({ name, pos, sx, effectiveUserId, images }: SpriteElement
       setRenderX(pos.x);
       setRenderY(pos.y);
       setTransition(undefined);
+      return undefined;
     }
   }, [pos.x, pos.y, pos.fromX, pos.fromY, pos.duration]);
 

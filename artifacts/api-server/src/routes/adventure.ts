@@ -50,7 +50,7 @@ async function resizeImage(filePath: string): Promise<void> {
 
 const router = Router();
 
-router.post("/adventure/images", (req, res, next) => {
+router.post("/adventure/images", (req: Request, res: Response, next: NextFunction) => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Unauthorized" });
     return;

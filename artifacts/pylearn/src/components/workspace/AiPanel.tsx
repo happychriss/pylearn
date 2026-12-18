@@ -13,7 +13,8 @@ import ReactMarkdown from 'react-markdown';
 import { useTranslation } from '@/lib/i18n';
 
 interface AiPanelProps {
-  credits: number;
+  /** Remaining AI credits; omitted in the teacher view, where credits do not apply. */
+  credits?: number;
   mode?: string;
   onCreditUsed?: () => void;
 }
@@ -37,7 +38,7 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   const { messages, sendMessage, isStreaming, removeSuggestion } = useChatStream();
-  const noCredits = credits <= 0;
+  const noCredits = credits !== undefined && credits <= 0;
   const { activeFileId, openFiles, unsavedChanges, updateUnsavedContent, updateOpenFileContent, clearUnsavedContent } = useWorkspaceStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const acceptSuggestion = useAcceptSuggestion();
@@ -90,7 +91,7 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
   };
 
   const handleReject = (messageId: string) => {
-    rejectSuggestion.mutate({});
+    rejectSuggestion.mutate();
     removeSuggestion(messageId);
   };
 
@@ -104,7 +105,7 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
           </div>
           {noCredits
             ? <span className="text-xs text-destructive font-medium shrink-0">{t('ai_panel.no_credits_badge')}</span>
-            : <span className="text-xs text-muted-foreground shrink-0">{t(credits !== 1 ? 'ai_panel.credits_other' : 'ai_panel.credits_one', { count: credits })}</span>}
+            : credits !== undefined && <span className="text-xs text-muted-foreground shrink-0">{t(credits !== 1 ? 'ai_panel.credits_other' : 'ai_panel.credits_one', { count: credits })}</span>}
         </div>
         {mode && mode !== 'off' && (
           <div className="self-start px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-medium">

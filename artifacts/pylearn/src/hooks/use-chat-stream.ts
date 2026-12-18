@@ -113,7 +113,7 @@ export function useChatStream() {
               prev.map(m => m.id === astMsgId ? { 
                 ...m, 
                 content: event.cleanText || fullContent,
-                suggestion: event.suggestion 
+                suggestion: event.suggestion ?? undefined
               } : m)
             );
           }

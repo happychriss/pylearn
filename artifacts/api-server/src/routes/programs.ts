@@ -31,7 +31,7 @@ router.post("/admin/programs", async (req, res): Promise<void> => {
     .values({
       filename: trimmed,
       content: typeof content === "string" ? content : "",
-      createdByAdminId: req.user.id,
+      createdByAdminId: req.user!.id,
     })
     .returning();
   res.status(201).json(program);

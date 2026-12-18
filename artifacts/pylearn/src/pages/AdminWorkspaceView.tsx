@@ -3,7 +3,7 @@ import { useRoute, useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
-import { useListFiles, useListStudents } from '@workspace/api-client-react';
+import { useListFiles, useListStudents, getListFilesQueryKey } from '@workspace/api-client-react';
 import { EditorPanel } from '@/components/workspace/EditorPanel';
 import { AiPanel } from '@/components/workspace/AiPanel';
 import { Terminal } from '@/components/workspace/Terminal';
@@ -34,7 +34,7 @@ export default function AdminWorkspaceView() {
   const { data: students } = useListStudents();
   const student = students?.find(s => s.id.toString() === studentId);
 
-  const { data: files } = useListFiles({ userId: studentId }, { query: { enabled: !!studentId, refetchInterval: 2000 } });
+  const { data: files } = useListFiles({ userId: studentId }, { query: { queryKey: getListFilesQueryKey({ userId: studentId }), enabled: !!studentId, refetchInterval: 2000 } });
 
   const {
     setOpenFiles, activeFileId, setActiveFile, unsavedChanges, updateUnsavedContent,
@@ -73,6 +73,7 @@ export default function AdminWorkspaceView() {
         emit('admin-leave-workspace', { studentId });
       };
     }
+    return undefined;
   }, [studentId, emit]);
 
   useEffect(() => {

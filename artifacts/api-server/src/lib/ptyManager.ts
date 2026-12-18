@@ -1,6 +1,7 @@
 import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
+import { fileURLToPath } from "url";
 import * as pty from "node-pty";
 import { getUserUploadDir } from "./adventureStorage";
 import { safeScriptFilename } from "./safety";
@@ -9,8 +10,17 @@ import { parseDisplayChunk, type DisplayMessage } from "./display-protocol";
 // Re-exported so existing importers (websocket.ts) keep working unchanged.
 export type { DisplayMessage } from "./display-protocol";
 
-// __dirname works in both CJS (native) and ESM via tsx (shimmed).
-// esbuild CJS output provides __dirname natively.
+// Location of pylearn.py and friends, put on PYTHONPATH for every run.
+// - Production bundle (esbuild CJS, dist/index.cjs): __dirname = dist/, build.ts copies
+//   src/python-modules to python-modules/ next to dist/.
+// - Local dev (tsx, ESM): __dirname does not exist; this file is src/lib/, the modules
+//   live in src/python-modules/.
+function resolvePythonModulesDir(): string {
+  const here = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [path.join(here, "..", "python-modules"), path.join(here, "..", "..", "python-modules")];
+  return candidates.find((d) => fs.existsSync(path.join(d, "pylearn.py"))) ?? candidates[0];
+}
+const PYTHON_MODULES_DIR = resolvePythonModulesDir();
 
 const IDLE_TIMEOUT_MS = 60_000;
 // Hard CPU-time limit (seconds) enforced via bash ulimit — kills tight infinite loops
@@ -132,7 +142,7 @@ export function startPtySession(
   }
   const tmpFile = path.join(tmpDir, safeScriptFilename(activeFilename));
 
-  const modulesDir = path.join(__dirname, "..", "python-modules");
+  const modulesDir = PYTHON_MODULES_DIR;
   const existingPythonPath = process.env.PYTHONPATH || "";
   const pythonPath = existingPythonPath
     ? `${modulesDir}:${existingPythonPath}`
