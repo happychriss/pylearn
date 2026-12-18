@@ -3,7 +3,7 @@ name: gitnexus
 description: GitNexus code intelligence — installation, MCP activation, known fixes, and usage patterns
 ---
 
-> **Status on donald (2026-12-18):** The index in `.gitnexus/` exists, but the GitNexus MCP server is **not** configured in Claude Code on donald yet. The `/home/ubuntu/.npm/_npx/...` paths below come from the old dev container. On donald, re-run `npx gitnexus@latest analyze` and use the resulting npx cache path.
+> **Status (2026-12-18):** The GitNexus MCP server is not configured on the current dev machine. The `/home/ubuntu/.npm/_npx/...` paths below come from an old dev container. Re-run `npx gitnexus@latest analyze` and use the resulting npx cache path.
 
 
 # GitNexus
@@ -15,8 +15,8 @@ GitNexus builds a code graph (symbols, relationships, execution flows) from the 
 ## Installation
 
 ```bash
-# 1. Index the source tree (run from the repo root, ~/Projects/ClaudeCode/junior-uni/src)
-cd ~/Projects/ClaudeCode/junior-uni/src
+# 1. Index the source tree (run from the repo root)
+cd <repo-root>
 npx gitnexus@latest analyze
 
 # 2. Register MCP server + hooks in ~/.claude/settings.json
@@ -123,7 +123,7 @@ Keeps the index fresh after every Write/Edit. Add to `~/.claude/settings.json` u
   "matcher": "Write|Edit",
   "hooks": [{
     "type": "command",
-    "command": "[ -d ~/Projects/ClaudeCode/junior-uni/src/.gitnexus ] && cd ~/Projects/ClaudeCode/junior-uni/src && node /home/ubuntu/.npm/_npx/e46929201c1128dd/node_modules/gitnexus/dist/cli/index.js analyze > /tmp/gitnexus-reindex.log 2>&1 || true",
+    "command": "[ -d .gitnexus ] && node /home/ubuntu/.npm/_npx/e46929201c1128dd/node_modules/gitnexus/dist/cli/index.js analyze > /tmp/gitnexus-reindex.log 2>&1 || true",
     "timeout": 30,
     "async": true,
     "statusMessage": "Updating GitNexus index..."
@@ -136,8 +136,8 @@ Keeps the index fresh after every Write/Edit. Add to `~/.claude/settings.json` u
 ## CLI Commands
 
 ```bash
-# All commands run from ~/Projects/ClaudeCode/junior-uni/src (where .gitnexus/ lives)
-cd ~/Projects/ClaudeCode/junior-uni/src
+# All commands run from the repo root (where .gitnexus/ lives)
+cd <repo-root>
 
 # Re-index
 npx gitnexus@latest analyze
@@ -154,9 +154,9 @@ npx gitnexus@latest detect-changes
 
 **Known issue:** `npx gitnexus@latest query` segfaults on this Linux environment (native LadybugDB binary crash). Use `context` and `impact` instead.
 
-**Lock file issue (`lbug` FTS lock error):** If a background `gitnexus analyze` is run (e.g. via `run_in_background`) and the session ends before it finishes, it leaves a stale lock file at `~/Projects/ClaudeCode/junior-uni/src/.gitnexus/lbug`. Subsequent MCP calls will fail with `Could not set lock on file`. Fix:
+**Lock file issue (`lbug` FTS lock error):** If a background `gitnexus analyze` is run (e.g. via `run_in_background`) and the session ends before it finishes, it leaves a stale lock file at `.gitnexus/lbug`. Subsequent MCP calls will fail with `Could not set lock on file`. Fix:
 ```bash
-rm -f ~/Projects/ClaudeCode/junior-uni/src/.gitnexus/lbug
+rm -f .gitnexus/lbug
 npx gitnexus analyze   # re-run if needed
 ```
 Never run `gitnexus analyze` in the background — always wait for it to finish.
@@ -184,7 +184,7 @@ gitnexus://repo/pylearn/process/{n}  — step-by-step trace
 
 ## Full Setup Checklist (fresh machine)
 
-1. `cd ~/Projects/ClaudeCode/junior-uni/src && npx gitnexus@latest analyze` — build index
+1. `npx gitnexus@latest analyze` — build index
 2. `npx gitnexus@latest setup` — write hooks to `~/.claude/settings.json`
 3. Apply FTS patch (Python one-liner above) to `bridge-db.js` and `pool-adapter.js`
 4. Create `~/.mcp.json` with gitnexus server config (see above)
@@ -198,5 +198,5 @@ gitnexus://repo/pylearn/process/{n}  — step-by-step trace
 ## Current Index (pylearn)
 
 - 1830 symbols, 2963 relationships, 88 execution flows
-- Indexed from `~/Projects/ClaudeCode/junior-uni/src`
-- Index stored in `~/Projects/ClaudeCode/junior-uni/src/.gitnexus/` (gitignored)
+- Indexed from the repo root
+- Index stored in `.gitnexus/` (gitignored)

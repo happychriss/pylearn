@@ -5,7 +5,7 @@ description: Everything needed to deploy, manage, and debug PyLearn on Fly.io â€
 
 # Fly.io Deployment â€” PyLearn
 
-## CLI Setup (donald)
+## CLI Setup (dev machine)
 
 The fly CLI is installed at `~/.fly/bin/flyctl` (installed 2026-12-18 with the official `fly.io/install.sh`; it is not on PATH by default).
 

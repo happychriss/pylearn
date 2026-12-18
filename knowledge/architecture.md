@@ -1,7 +1,7 @@
 # PyLearn — Architecture Reference
 
 ## What It Is
-Classroom Python learning platform for ~14-year-olds. Students write Python in a browser IDE, run it, and see output (terminal, charts, drawings, adventure scenes) in real time. Teachers manage accounts and monitor progress. Deployed on Fly.io (single machine, auto-stop when idle).
+Classroom Python learning platform for 11–14-year-olds. Students write Python in a browser IDE, run it, and see output (terminal, charts, drawings, adventure scenes) in real time. Teachers manage accounts and monitor progress. Deployed on Fly.io (single machine, auto-stop when idle).
 
 ---
 
@@ -254,4 +254,4 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - DB: Fly Postgres (`pylearn-db`, machine `286d552a530328`) attached via `DATABASE_URL`; configured with **autostart=true / autostop=true** — wakes automatically when the app receives traffic, sleeps when idle. No manual DB start needed before deploys.
 - Volume: `pylearn_data` mounted at `/data` for adventure image uploads
 - Secrets: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL`
-- Local dev: see "Local dev on donald" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)
+- Local dev: see "Local development" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)
