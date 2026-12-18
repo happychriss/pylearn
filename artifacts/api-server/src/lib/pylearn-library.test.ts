@@ -99,3 +99,32 @@ test("ask() hides the question box once answered", () => {
   assert.deepEqual(types, ["ask", "ask_done", "say"]);
   assert.equal((events[2].data as { text: string }).text, "hi Bob");
 });
+
+test("a pen-up move starts a new path (no stray connecting line)", () => {
+  const { events } = run(
+    "import pylearn\nt=pylearn.Turtle()\nt.fd(50); t.penup(); t.goto(100,100); t.pendown(); t.fd(50)\nt.done()",
+  );
+  const paths = canvasCommands(events).filter((c) => c.cmd === "path");
+  assert.equal(paths.length, 2);
+  assert.deepEqual((paths[1].points as number[][])[0], [100, 100]);
+});
+
+test("fill stays under its outline even if another turtle clears meanwhile", () => {
+  const { events } = run(
+    "import pylearn\na=pylearn.Turtle(); b=pylearn.Turtle()\nfor _ in range(10):\n  a.fd(5); a.left(36)\n" +
+      "b.penup(); b.goto(10,10); b.pendown(); b.begin_fill()\nfor _ in range(4):\n  b.fd(20); b.right(90)\na.clear(); b.end_fill()\nb.done()",
+  );
+  const cmds = canvasCommands(events).map((c) => c.cmd);
+  const i = cmds.indexOf("polygon");
+  assert.ok(i >= 0 && cmds[i + 1] === "path", cmds.join(","));
+});
+
+test("clear() frees the drawing budget; color(r,g,b) and write(text, size) work", () => {
+  const { output, events } = run(
+    "import pylearn\nt=pylearn.Turtle()\nfor i in range(50):\n  t.clear()\n  for _ in range(500): t.fd(0.1)\n" +
+      "t.color(255,0,0)\nt.write('Score', 32)\nt.done()",
+  );
+  assert.ok(!output.includes("very big"), output);
+  const text = canvasCommands(events).find((c) => c.cmd === "text")!;
+  assert.equal(text.size, 32);
+});

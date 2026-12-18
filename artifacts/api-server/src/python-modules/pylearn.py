@@ -289,12 +289,15 @@ class Turtle:
         self._line_width = 2
         self._fill_mode = False
         self._fill_path = []
-        self._fill_start_idx = 0  # where to insert the polygon so it renders under the stroke
+        self._fill_anchor = None  # last command before begin_fill (polygon goes after it)
         self._last_path = None    # path dict we can keep extending with new points
 
     # -- internal drawing helpers --
 
     def _line_to(self, new_x, new_y):
+        if not self._pen:
+            # A pen-up move ends the current stroke: the next pen-down line starts a new path.
+            self._last_path = None
         if self._pen:
             p = [round(new_x, 1), round(new_y, 1)]
             last = self._last_path
@@ -368,7 +371,11 @@ class Turtle:
     def begin_fill(self):
         """Start recording a fill region. Call end_fill() to close and fill it."""
         self._fill_mode = True
-        self._fill_start_idx = len(self._screen.commands)  # polygon inserted here (renders under stroke)
+        # The polygon goes right before the first command drawn after begin_fill (so it
+        # renders under the outline). Remember that command's neighbour, not an index:
+        # another turtle's clear() can remove earlier commands in the meantime.
+        cmds = self._screen.commands
+        self._fill_anchor = cmds[-1] if cmds else None
         self._fill_path = [(self._x, self._y)]
         self._last_path = None
 
@@ -378,7 +385,13 @@ class Turtle:
             n = len(self._fill_path)
             if self._screen.points + n <= self._screen.MAX_POINTS:
                 self._screen.points += n
-                idx = min(self._fill_start_idx, len(self._screen.commands))
+                cmds = self._screen.commands
+                idx = 0
+                if self._fill_anchor is not None:
+                    for i in range(len(cmds) - 1, -1, -1):
+                        if cmds[i] is self._fill_anchor:
+                            idx = i + 1
+                            break
                 self._screen.commands.insert(idx, [self._id, {
                     "cmd": "polygon",
                     "points": [{"x": round(x, 2), "y": round(y, 2)} for x, y in self._fill_path],
@@ -413,10 +426,15 @@ class Turtle:
     def fillcolor(self, *args):
         self._fill_color = _color(*args)
 
-    def color(self, pen_color, fill_color=None):
-        """color("red") sets pen; color("red", "yellow") sets pen and fill."""
-        self._color = _color(pen_color)
-        self._fill_color = _color(fill_color) if fill_color is not None else self._color
+    def color(self, *args):
+        """color("red") sets pen; color("red", "yellow") sets pen and fill;
+        color(255, 0, 0) sets both to an RGB colour."""
+        if len(args) == 2:
+            self._color = _color(args[0])
+            self._fill_color = _color(args[1])
+        else:
+            self._color = _color(*args)
+            self._fill_color = self._color
 
     # -- Drawing shapes --
 
@@ -455,6 +473,9 @@ class Turtle:
 
         Also accepts standard turtle style: write("Hi", font=("Arial", 24, "bold")).
         """
+        if isinstance(move, (int, float)) and not isinstance(move, bool) and font is None:
+            # Older PyLearn lessons call write("Score", 32): the second argument is the size.
+            font_size, move = move, False
         size = font_size
         weight = ""
         family = "sans-serif"
@@ -544,6 +565,8 @@ class Turtle:
         """Erase everything this turtle has drawn (keeps position/heading)."""
         kept = [c for c in self._screen.commands if c[0] != self._id]
         self._screen.commands = kept
+        # Erased drawing no longer counts towards the size cap.
+        self._screen.points = sum(len(c[1].get("points", ())) or 1 for c in kept)
         self._screen.dirty = True
         self._last_path = None
 

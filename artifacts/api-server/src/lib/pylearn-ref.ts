@@ -121,6 +121,7 @@ t.pencolor("#ff0000")     # pen color — hex, name ("red", "light blue") or RGB
 t.fillcolor("#00ff00")    # fill color used by begin_fill/end_fill
 t.color("#ff0000")              # set pen AND fill color
 t.color("#ff0000", "#00ff00")   # set pen + fill color
+t.color(255, 0, 0)              # RGB numbers work too
 t.bgcolor("#0f172a")      # canvas background color (default white)
 
 # Shapes

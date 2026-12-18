@@ -461,7 +461,10 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
   const handleImmersiveSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
     // Empty answers are allowed: "Press Enter to continue" is a common pattern.
-    if (!onInput || !adventureState.question) return;
+    if (!onInput) return;
+    // A typed answer is always sent (the program may wait on a plain input()); an
+    // empty Enter only when the scene is really asking something.
+    if (!inputValue && !adventureState.question) return;
     onInput(inputValue + '\r');
     setInputValue('');
   }, [onInput, inputValue, adventureState.question]);
@@ -624,7 +627,7 @@ export function OutputPanel({
               {displayMessages.map((msg, i) => {
                 const Renderer = getRenderer(msg.mime);
                 return (
-                  <div key={msg.id || i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
+                  <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
                     <Renderer data={msg.data} mime={msg.mime} />
                   </div>
                 );
@@ -690,7 +693,7 @@ export function OutputPanel({
         {displayMessages.map((msg, i) => {
           const Renderer = getRenderer(msg.mime);
           return (
-            <div key={msg.id || i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
+            <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
               <Renderer data={msg.data} mime={msg.mime} />
             </div>
           );

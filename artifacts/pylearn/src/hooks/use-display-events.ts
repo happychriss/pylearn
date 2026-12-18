@@ -6,7 +6,11 @@ export interface DisplayMessage {
   data: unknown;
   id?: string;
   append?: boolean;
+  /** Client-side React key, stable while older messages are trimmed off the list. */
+  key?: number;
 }
+
+let nextDisplayKey = 1;
 
 export interface SpriteState {
   x: number;
@@ -201,11 +205,11 @@ export function useDisplayEvents(filterUserId?: string) {
           const existingIdx = prev.findIndex((m) => m.id === event.id);
           if (existingIdx !== -1 && !event.append) {
             const updated = [...prev];
-            updated[existingIdx] = event;
+            updated[existingIdx] = { ...event, key: prev[existingIdx].key };
             return updated;
           }
         }
-        return [...prev, event].slice(-MAX_DISPLAY_MESSAGES);
+        return [...prev, { ...event, key: nextDisplayKey++ }].slice(-MAX_DISPLAY_MESSAGES);
       });
     });
 

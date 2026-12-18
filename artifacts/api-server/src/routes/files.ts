@@ -1,4 +1,5 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Response } from "express";
+import { shadowedModuleName } from "../lib/safety";
 import { eq, and } from "drizzle-orm";
 import { db, filesTable, usersTable } from "@workspace/db";
 import {
@@ -41,6 +42,18 @@ router.get("/files", async (req, res): Promise<void> => {
   res.json(ListFilesResponse.parse(files));
 });
 
+
+// A student file named like a real module (random.py, turtle.py, pylearn.py …)
+// would be imported instead of that module and break every program that uses it.
+function rejectShadowingName(filename: unknown, res: Response): boolean {
+  const shadowed = shadowedModuleName(filename);
+  if (!shadowed) return false;
+  res.status(400).json({
+    error: `"${String(filename).trim()}" would hide Python's own "${shadowed}" module (import ${shadowed} would load this file instead). Please choose another name.`,
+  });
+  return true;
+}
+
 router.post("/files", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Not authenticated" });
@@ -52,6 +65,8 @@ router.post("/files", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+
+  if (rejectShadowingName(parsed.data.filename, res)) return;
 
   const [file] = await db
     .insert(filesTable)
@@ -128,6 +143,9 @@ router.patch("/files/:id", async (req, res): Promise<void> => {
 
   const updateData: Record<string, string> = {};
   if (body.data.content !== undefined) updateData.content = body.data.content;
+  if (body.data.filename !== undefined && body.data.filename !== existing.filename) {
+    if (rejectShadowingName(body.data.filename, res)) return;
+  }
   if (body.data.filename !== undefined) updateData.filename = body.data.filename;
 
   const [updated] = await db

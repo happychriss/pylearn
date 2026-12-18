@@ -95,6 +95,7 @@ t.pencolor("#ff0000") # pen colour — hex, name ("light blue" ok) or RGB (255, 
 t.fillcolor("#00ff00")# fill colour used by begin_fill/end_fill
 t.color("#ff0000")            # set pen + fill colour (like standard turtle)
 t.color("#ff0000", "#00ff00") # set pen + fill colour
+t.color(255, 0, 0)            # RGB numbers work too (pen + fill)
 t.bgcolor("#0f172a")  # canvas background colour (default white)
 ```
 
@@ -108,6 +109,7 @@ t.circle(50)          # full circle, centre 50 px to the turtle's LEFT (facing r
 t.circle(50, extent=120)  # arc — 120° sweep (one-third of a circle)
 t.write("hello")      # text at current position, default font_size=16
 t.write("hi", font_size=24)
+t.write("hi", 24)     # older lessons: second argument is the size
 t.write("hi", align="center", font=("Arial", 24, "bold"))  # standard turtle style
 
 # Fill any closed shape:

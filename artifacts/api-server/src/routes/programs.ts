@@ -1,3 +1,4 @@
+import { assignFileOnce } from "../lib/assign-file";
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
 import { db, usersTable, filesTable, programTemplatesTable } from "@workspace/db";
@@ -100,22 +101,11 @@ router.post("/admin/programs/:id/assign", async (req, res): Promise<void> => {
   // Don't create a second file with the same name (e.g. the teacher clicks
   // "All students" twice on slow WiFi): duplicates make it unclear which one
   // runs, and the student's own edits must never be overwritten.
-  const [existing] = await db
-    .select()
-    .from(filesTable)
-    .where(and(eq(filesTable.userId, studentId), eq(filesTable.filename, program.filename)));
-  if (existing) {
-    res.status(200).json({ ...existing, alreadyAssigned: true });
+  const { file, created } = await assignFileOnce(studentId, program.filename, program.content);
+  if (!created) {
+    res.status(200).json({ ...file, alreadyAssigned: true });
     return;
   }
-  const [file] = await db
-    .insert(filesTable)
-    .values({
-      userId: studentId,
-      filename: program.filename,
-      content: program.content,
-    })
-    .returning();
   res.status(201).json(file);
 });
 
