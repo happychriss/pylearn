@@ -262,6 +262,8 @@ interface PtySession {
   // True once the pty-exit event has been delivered for this run.
   exitSent: boolean;
   treeKilled: boolean;
+  // node-pty has reported the exit, i.e. the leader was reaped and its pid may be reused.
+  exited: boolean;
   // Set after the process exited: called on each late output chunk to postpone the end.
   drain?: () => void;
   drainTimer?: ReturnType<typeof setTimeout>;
@@ -278,10 +280,12 @@ function killProcessTree(session: PtySession) {
   // Python and every child it forked that stayed in the group.
   try {
     process.kill(-pid, "SIGKILL");
-  } catch (err) {
-    // ESRCH: the group is gone, so the leader has exited and may already be reaped;
-    // its pid could belong to another process now, so never signal it then.
-    if ((err as NodeJS.ErrnoException).code !== "ESRCH") {
+  } catch {
+    // No such group: either the program has not called setsid() yet (killed right
+    // after start on a busy machine) or it is gone. Kill the leader directly, but
+    // only while node-pty has not reaped it: after that its pid may belong to
+    // another process.
+    if (!session.exited) {
       try { session.process.kill("SIGKILL"); } catch { /* already dead */ }
     }
   }
@@ -490,6 +494,7 @@ export function startPtySession(
     stopped: false,
     exitSent: false,
     treeKilled: false,
+    exited: false,
   };
   sessions.set(userId, session);
   resetIdleTimer(userId, session);
@@ -518,6 +523,7 @@ export function startPtySession(
   });
 
   shell.onExit(({ exitCode, signal }) => {
+    session.exited = true;
     if (session.stopped) {
       endSession(userId, session, null);
       return;
