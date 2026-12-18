@@ -9,7 +9,7 @@
 # ============================================================
 
 app = "pylearn"
-primary_region = "lhr"  # London — change to nearest region
+primary_region = "lhr"  # change to the region nearest to your users
 
 [build]
   dockerfile = "Dockerfile"

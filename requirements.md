@@ -12,9 +12,9 @@ Follow `skills/project-setup.md` for working conventions, folder structure, know
 
 Students write Python in a browser IDE (Monaco editor), run it server-side via a PTY, and see rich output (terminal, charts, turtle graphics, adventure scenes) in real time. Teachers manage student accounts and monitor workspaces. An AI assistant supports students in three distinct roles: chat, suggestion, and agent (diff-based code proposals).
 
-**Status:** Active — in classroom use with ~14 students.
+**Status:** Active, in classroom use.
 
-**Source:** this repo (`~/Projects/ClaudeCode/junior-uni/src` on donald)
+**Source:** this repo
 
 Architecture reference: `knowledge/architecture.md`
 PyLearn library API: `knowledge/pylearn-library.md`
