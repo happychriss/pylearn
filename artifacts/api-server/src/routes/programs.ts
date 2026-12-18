@@ -1,7 +1,9 @@
+import { assignFileOnce } from "../lib/assign-file";
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, usersTable, filesTable, programTemplatesTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/requireAdmin";
+import { shadowedModuleName } from "../lib/safety";
 
 const router: IRouter = Router();
 
@@ -24,6 +26,13 @@ router.post("/admin/programs", async (req, res): Promise<void> => {
   const trimmed = filename.trim();
   if (!trimmed.endsWith(".py")) {
     res.status(400).json({ error: "Only .py files are allowed" });
+    return;
+  }
+  const shadowed = shadowedModuleName(trimmed);
+  if (shadowed) {
+    res.status(400).json({
+      error: `"${trimmed}" would hide Python's own "${shadowed}" module (import ${shadowed} would load this file instead). Please choose another name.`,
+    });
     return;
   }
   const [program] = await db
@@ -89,14 +98,14 @@ router.post("/admin/programs/:id/assign", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Student not found" });
     return;
   }
-  const [file] = await db
-    .insert(filesTable)
-    .values({
-      userId: studentId,
-      filename: program.filename,
-      content: program.content,
-    })
-    .returning();
+  // Don't create a second file with the same name (e.g. the teacher clicks
+  // "All students" twice on slow WiFi): duplicates make it unclear which one
+  // runs, and the student's own edits must never be overwritten.
+  const { file, created } = await assignFileOnce(studentId, program.filename, program.content);
+  if (!created) {
+    res.status(200).json({ ...file, alreadyAssigned: true });
+    return;
+  }
   res.status(201).json(file);
 });
 

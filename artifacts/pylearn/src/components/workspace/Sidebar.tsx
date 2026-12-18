@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from '../ui/dialog';
 import { toast } from '@/hooks/use-toast';
+import { shadowedModuleName } from '@/lib/module-names';
 import { getSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
 
@@ -112,6 +113,11 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
 
     if (openFiles.some(f => f.filename === name)) {
       setCreateError(`"${name}" already exists`);
+      return;
+    }
+    const shadowed = shadowedModuleName(name);
+    if (shadowed) {
+      setCreateError(`"${name}" is the name of a Python module ("import ${shadowed}" would stop working). Pick another name, e.g. "my_${shadowed}.py".`);
       return;
     }
     // Close dialog immediately — spinner row stays until file appears in list

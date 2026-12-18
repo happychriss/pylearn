@@ -49,3 +49,28 @@ export function getSafeReturnTo(value: unknown): string {
   }
   return value;
 }
+
+/**
+ * Module names a student file must not use. A file called `random.py` or
+ * `pylearn.py` in the workspace is imported instead of the real module (the
+ * script's folder comes first on sys.path), giving confusing errors such as
+ * "module 'random' has no attribute 'randint'".
+ */
+const SHADOWED_MODULES = new Set([
+  "pylearn", "turtle", "random", "math", "time", "datetime", "string", "json",
+  "re", "os", "sys", "statistics", "itertools", "collections", "functools",
+  "copy", "csv", "calendar", "fractions", "decimal", "typing", "enum",
+  "dataclasses", "pathlib", "secrets", "textwrap", "operator", "heapq",
+  "bisect", "array", "queue", "threading", "abc", "io", "types", "base64",
+  "hashlib", "inspect", "keyword", "numbers", "pprint", "struct", "unittest",
+  "uuid", "warnings", "weakref", "zlib", "code", "token", "this", "antigravity",
+]);
+
+/** Returns the shadowed module name (e.g. "random") or null if the filename is safe. */
+export function shadowedModuleName(filename: unknown): string | null {
+  if (typeof filename !== "string") return null;
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)\.py$/.exec(filename.trim());
+  if (!m) return null;
+  const mod = m[1].toLowerCase();
+  return SHADOWED_MODULES.has(mod) ? mod : null;
+}

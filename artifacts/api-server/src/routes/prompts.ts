@@ -1,5 +1,6 @@
+import { assignFileOnce } from "../lib/assign-file";
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, usersTable, filesTable, promptTemplatesTable } from "@workspace/db";
 import { requireAdmin } from "../middlewares/requireAdmin";
 
@@ -67,15 +68,17 @@ router.post("/admin/prompts/:id/assign", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Student not found" });
     return;
   }
-  // Store as a .prompt file so the sidebar can differentiate
-  const [file] = await db
-    .insert(filesTable)
-    .values({
-      userId: studentId,
-      filename: `${prompt.title}.prompt`,
-      content: prompt.content,
-    })
-    .returning();
+  // Store as a .prompt file so the sidebar can differentiate. Slashes in the
+  // title would turn into odd paths, so replace them.
+  const filename = `${prompt.title.replace(/[\\/]/g, "-")}.prompt`;
+  // Files assigned before titles were sanitized kept the slashes: treat those as
+  // "already assigned" too, so the student never gets a second copy.
+  const legacyName = `${prompt.title}.prompt`;
+  const { file, created } = await assignFileOnce(studentId, filename, prompt.content, [filename, legacyName]);
+  if (!created) {
+    res.status(200).json({ ...file, alreadyAssigned: true });
+    return;
+  }
   res.status(201).json(file);
 });
 

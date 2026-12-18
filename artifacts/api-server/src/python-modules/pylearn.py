@@ -30,8 +30,24 @@ def _emit(mime, data, display_id=None, append=False):
         msg["id"] = str(display_id)
     if append:
         msg["append"] = True
-    sys.stdout.write(_START + json.dumps(msg, default=str) + _END)
+    try:
+        payload = json.dumps(msg, default=str, allow_nan=False)
+    except ValueError:
+        # NaN / Infinity (e.g. math.tan near 90°) is not valid JSON — the
+        # browser would drop the whole chart. Send those values as gaps instead.
+        payload = json.dumps(_clean_floats(msg), default=str)
+    sys.stdout.write(_START + payload + _END)
     sys.stdout.flush()
+
+
+def _clean_floats(obj):
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _clean_floats(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_clean_floats(v) for v in obj]
+    return obj
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +119,13 @@ class Figure:
         self._traces = []
 
     def _add(self, trace_type, x, y, name, mode=None):
-        trace = {"type": trace_type, "x": list(x), "y": list(y)}
+        try:
+            x, y = list(x), list(y)
+        except TypeError:
+            raise TypeError("x and y must be lists of values, e.g. fig.line([1, 2, 3], [4, 5, 6])") from None
+        if len(x) != len(y):
+            raise ValueError("x has %d values but y has %d — they must be the same length." % (len(x), len(y)))
+        trace = {"type": trace_type, "x": x, "y": y}
         if mode is not None:
             trace["mode"] = mode
         if name is not None:
@@ -127,7 +149,8 @@ class Figure:
         """Duck-typing hook used by pylearn.show() — returns a Plotly figure dict."""
         return {
             "data": self._traces,
-            "layout": {"title": self._title, "height": self._height},
+            # Plotly 3 only accepts the object form of title.
+            "layout": {"title": {"text": str(self._title)}, "height": self._height},
         }
 
 
@@ -135,8 +158,111 @@ class Figure:
 # Turtle graphics
 # ---------------------------------------------------------------------------
 
+class _Screen:
+    """The one drawing canvas shared by every Turtle in a program.
+
+    Like standard Python turtle, all turtles draw on the same screen, so a
+    "turtle race" with two turtles shows up as one picture, not two.
+    """
+
+    # Upper bound on recorded points so a huge loop can't send megabytes to
+    # the browser (slow classroom WiFi, older laptops).
+    MAX_POINTS = 20000
+
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+        self.bg = None
+        self.commands = []   # list of [owner_id, cmd_dict]
+        self.points = 0
+        self.dirty = False
+        self.warned = False
+
+    def add(self, owner, cmd, points=1):
+        if self.points + points > self.MAX_POINTS:
+            self._warn()
+            return False
+        self.points += points
+        self.commands.append([owner, cmd])
+        self.dirty = True
+        return True
+
+    def _warn(self):
+        if not self.warned:
+            self.warned = True
+            print("[pylearn] Your drawing is very big — only the first part is shown. "
+                  "Try fewer steps in your loop.")
+
+    def emit(self):
+        commands = []
+        if self.bg is not None:
+            commands.append({"cmd": "bgcolor", "color": self.bg})
+        commands.extend(cmd for _, cmd in self.commands)
+        _emit("application/vnd.pylearn.canvas+json", {
+            "commands": commands,
+            "width": self.width,
+            "height": self.height,
+        }, display_id="pylearn-turtle")
+        self.dirty = False
+
+
+_screen = None
+
+
+def _get_screen(width, height):
+    global _screen
+    if _screen is None:
+        _screen = _Screen(width, height)
+        import atexit
+        atexit.register(_flush_screen)
+    else:
+        # A later Turtle asking for a bigger canvas grows the shared screen.
+        _screen.width = max(_screen.width, width)
+        _screen.height = max(_screen.height, height)
+    return _screen
+
+
+def _flush_screen():
+    """At program exit, show the drawing even if the student forgot t.done()."""
+    if _screen is not None and _screen.dirty:
+        try:
+            _screen.emit()
+        except Exception:
+            pass
+
+
+def _color(*args):
+    """Normalise a colour the way kids write it in turtle tutorials.
+
+    "red", "#ff0000", "light blue" (→ "lightblue"), (255, 0, 0), (1.0, 0, 0)
+    and pencolor(255, 0, 0) all work.
+    """
+    if len(args) == 1:
+        c = args[0]
+    elif len(args) == 3:
+        c = args
+    else:
+        raise TypeError("A colour is a name like \"red\", a code like \"#ff0000\", "
+                        "or three numbers like (255, 0, 0).")
+    if isinstance(c, (tuple, list)):
+        if len(c) != 3:
+            raise TypeError("An RGB colour needs exactly three numbers, like (255, 0, 0).")
+        r, g, b = c
+        if all(0 <= v <= 1 for v in (r, g, b)):  # turtle's default 0.0–1.0 mode
+            r, g, b = (round(v * 255) for v in (r, g, b))
+        r, g, b = (max(0, min(255, int(v))) for v in (r, g, b))
+        return "rgb(%d, %d, %d)" % (r, g, b)
+    c = str(c).strip()
+    if not c.startswith("#") and "(" not in c:
+        c = c.replace(" ", "").lower()
+    return c
+
+
 class Turtle:
     """Simple turtle graphics — collects draw commands, renders on done().
+
+    Coordinates: origin (0, 0) is the TOP-LEFT corner, y grows downward.
+    The turtle starts in the middle of the canvas.
 
     Usage:
         t = Turtle()
@@ -146,87 +272,137 @@ class Turtle:
         t.done()
     """
 
+    _next_id = 0
+
     def __init__(self, width=600, height=400):
+        Turtle._next_id += 1
+        self._id = Turtle._next_id
+        self._screen = _get_screen(width, height)
         self._width = width
         self._height = height
         self._x = width / 2
         self._y = height / 2
-        self._heading = 0  # degrees, 0 = right (east)
+        self._heading = 0  # degrees, 0 = right (east), 90 = down
         self._pen = True
         self._color = "#000000"
         self._fill_color = None
         self._line_width = 2
-        self._commands = []
-        self._speed = 0  # not used for animation, reserved for future
         self._fill_mode = False
         self._fill_path = []
-        self._fill_start_idx = 0  # where to insert the polygon so it renders under the stroke
+        self._fill_anchor = None  # last command before begin_fill (polygon goes after it)
+        self._last_path = None    # path dict we can keep extending with new points
+
+    # -- internal drawing helpers --
+
+    def _line_to(self, new_x, new_y):
+        if not self._pen:
+            # A pen-up move ends the current stroke: the next pen-down line starts a new path.
+            self._last_path = None
+        if self._pen:
+            p = [round(new_x, 1), round(new_y, 1)]
+            last = self._last_path
+            cmds = self._screen.commands
+            if (last is not None and cmds and cmds[-1][1] is last
+                    and last["color"] == self._color and last["width"] == self._line_width):
+                if self._screen.points + 1 <= self._screen.MAX_POINTS:
+                    last["points"].append(p)
+                    self._screen.points += 1
+                    self._screen.dirty = True
+                else:
+                    self._screen._warn()
+            else:
+                cmd = {
+                    "cmd": "path",
+                    "points": [[round(self._x, 1), round(self._y, 1)], p],
+                    "color": self._color, "width": self._line_width,
+                }
+                self._last_path = cmd if self._screen.add(self._id, cmd, points=2) else None
+        self._x, self._y = new_x, new_y
+        if self._fill_mode:
+            self._fill_path.append((self._x, self._y))
+
+    def _add(self, cmd):
+        self._last_path = None
+        self._screen.add(self._id, cmd)
 
     # -- Movement --
 
     def forward(self, distance):
         """Move forward by distance pixels."""
         rad = math.radians(self._heading)
-        new_x = self._x + distance * math.cos(rad)
-        new_y = self._y + distance * math.sin(rad)
-        if self._pen:
-            self._commands.append({
-                "cmd": "line",
-                "x1": round(self._x, 2), "y1": round(self._y, 2),
-                "x2": round(new_x, 2), "y2": round(new_y, 2),
-                "color": self._color, "width": self._line_width
-            })
-        self._x, self._y = new_x, new_y
-        if self._fill_mode:
-            self._fill_path.append((self._x, self._y))
+        self._line_to(self._x + distance * math.cos(rad),
+                      self._y + distance * math.sin(rad))
 
     def backward(self, distance):
         """Move backward by distance pixels."""
         self.forward(-distance)
 
     def right(self, angle):
-        """Turn right by angle degrees."""
+        """Turn right (clockwise) by angle degrees."""
         self._heading = (self._heading + angle) % 360
 
     def left(self, angle):
-        """Turn left by angle degrees."""
+        """Turn left (counter-clockwise) by angle degrees."""
         self._heading = (self._heading - angle) % 360
 
     def setheading(self, angle):
         """Set the turtle's heading to an absolute angle (0=right/east, 90=down, 180=left, 270=up)."""
         self._heading = angle % 360
 
-    def goto(self, x, y):
+    def goto(self, x, y=None):
         """Move to absolute position (x, y). Draws if pen is down."""
-        if self._pen:
-            self._commands.append({
-                "cmd": "line",
-                "x1": round(self._x, 2), "y1": round(self._y, 2),
-                "x2": round(x, 2), "y2": round(y, 2),
-                "color": self._color, "width": self._line_width
-            })
-        self._x, self._y = x, y
-        if self._fill_mode:
-            self._fill_path.append((x, y))
+        if y is None:
+            x, y = x  # goto((x, y)) like standard turtle
+        self._line_to(x, y)
+
+    def setx(self, x):
+        self.goto(x, self._y)
+
+    def sety(self, y):
+        self.goto(self._x, y)
+
+    def home(self):
+        """Go back to the middle of the canvas, facing right."""
+        self.goto(self._width / 2, self._height / 2)
+        self._heading = 0
 
     # -- Fill --
 
     def begin_fill(self):
         """Start recording a fill region. Call end_fill() to close and fill it."""
         self._fill_mode = True
-        self._fill_start_idx = len(self._commands)  # fill polygon inserted here (renders under stroke)
+        # The polygon goes right before the first command drawn after begin_fill (so it
+        # renders under the outline). Remember that command's neighbour, not an index:
+        # another turtle's clear() can remove earlier commands in the meantime.
+        cmds = self._screen.commands
+        self._fill_anchor = cmds[-1] if cmds else None
         self._fill_path = [(self._x, self._y)]
+        self._last_path = None
 
     def end_fill(self):
         """Fill the region drawn since begin_fill() using the current fill color."""
         if self._fill_mode and len(self._fill_path) > 2:
-            self._commands.insert(self._fill_start_idx, {
-                "cmd": "polygon",
-                "points": [{"x": round(x, 2), "y": round(y, 2)} for x, y in self._fill_path],
-                "color": self._fill_color or self._color,
-            })
+            n = len(self._fill_path)
+            if self._screen.points + n <= self._screen.MAX_POINTS:
+                self._screen.points += n
+                cmds = self._screen.commands
+                idx = 0
+                if self._fill_anchor is not None:
+                    for i in range(len(cmds) - 1, -1, -1):
+                        if cmds[i] is self._fill_anchor:
+                            idx = i + 1
+                            break
+                self._screen.commands.insert(idx, [self._id, {
+                    "cmd": "polygon",
+                    "points": [{"x": round(x, 2), "y": round(y, 2)} for x, y in self._fill_path],
+                    "color": self._fill_color or self._color,
+                }])
+                self._screen.dirty = True
+            else:
+                self._screen._warn()
         self._fill_mode = False
         self._fill_path = []
+        self._last_path = None
 
     # -- Pen control --
 
@@ -236,55 +412,89 @@ class Turtle:
     def pendown(self):
         self._pen = True
 
-    def pensize(self, width):
+    def isdown(self):
+        return self._pen
+
+    def pensize(self, width=None):
+        if width is None:
+            return self._line_width
         self._line_width = width
 
-    def pencolor(self, color):
-        self._color = color
+    def pencolor(self, *args):
+        self._color = _color(*args)
 
-    def fillcolor(self, color):
-        self._fill_color = color
+    def fillcolor(self, *args):
+        self._fill_color = _color(*args)
 
-    # Aliases
-    def color(self, pen_color, fill_color=None):
-        self._color = pen_color
-        if fill_color is not None:
-            self._fill_color = fill_color
+    def color(self, *args):
+        """color("red") sets pen; color("red", "yellow") sets pen and fill;
+        color(255, 0, 0) sets both to an RGB colour."""
+        if len(args) == 2:
+            self._color = _color(args[0])
+            self._fill_color = _color(args[1])
+        else:
+            self._color = _color(*args)
+            self._fill_color = self._color
 
     # -- Drawing shapes --
 
     def dot(self, size=5, color=None):
-        """Draw a dot at current position."""
-        self._commands.append({
+        """Draw a filled dot (size = diameter) at current position."""
+        self._add({
             "cmd": "circle",
             "cx": round(self._x, 2), "cy": round(self._y, 2),
             "r": size / 2,
-            "color": color or self._color, "fill": True
+            "color": _color(color) if color is not None else self._color, "fill": True
         })
 
     def circle(self, radius, extent=360, steps=None):
-        """Draw a circle or arc.
-        radius: size of circle. Negative = opposite direction.
-        extent: arc angle in degrees (default 360 = full circle, 180 = semicircle).
-        steps: number of line segments (auto-calculated from extent if omitted).
+        """Draw a circle or arc, like standard Python turtle.
+
+        The centre is `radius` pixels to the turtle's LEFT, so facing right,
+        circle(50) draws a circle above the turtle. Negative radius = the
+        centre is on the right (circle goes the other way).
+        extent: arc angle in degrees (default 360 = full circle, 180 = half).
         """
         if steps is None:
             steps = max(int(abs(extent) / 5), 4)
-        angle_step = extent / steps
-        step_dist = 2 * math.pi * abs(radius) * abs(extent) / 360 / steps
+        w = extent / steps
+        w2 = w / 2
+        step = 2 * radius * math.sin(math.radians(w2))
+        if radius < 0:
+            step, w, w2 = -step, -w, -w2
+        self.left(w2)
         for _ in range(steps):
-            self.forward(step_dist)
-            if radius >= 0:
-                self.right(angle_step)
-            else:
-                self.left(angle_step)
+            self.forward(step)
+            self.left(w)
+        self.left(-w2)
 
-    def write(self, text, font_size=16):
-        """Write text at current position."""
-        self._commands.append({
+    def write(self, text, move=False, align="left", font=None, font_size=16):
+        """Write text at current position.
+
+        Also accepts standard turtle style: write("Hi", font=("Arial", 24, "bold")).
+        """
+        if isinstance(move, (int, float)) and not isinstance(move, bool) and font is None:
+            # Older PyLearn lessons call write("Score", 32): the second argument is the size.
+            font_size, move = move, False
+        size = font_size
+        weight = ""
+        family = "sans-serif"
+        if isinstance(font, (tuple, list)):
+            if len(font) > 0 and font[0]:
+                family = str(font[0])
+            if len(font) > 1:
+                size = font[1]
+            if len(font) > 2 and "bold" in str(font[2]):
+                weight = "bold"
+        elif isinstance(font, (int, float)):
+            size = font
+        if align not in ("left", "center", "right"):
+            align = "left"
+        self._add({
             "cmd": "text",
             "x": round(self._x, 2), "y": round(self._y, 2),
-            "text": str(text), "color": self._color, "size": font_size
+            "text": str(text), "color": self._color, "size": size,
+            "align": align, "weight": weight, "family": family,
         })
 
     # -- State queries --
@@ -292,36 +502,90 @@ class Turtle:
     def position(self):
         return (self._x, self._y)
 
+    def xcor(self):
+        return self._x
+
+    def ycor(self):
+        return self._y
+
     def heading(self):
         return self._heading
 
+    def distance(self, x, y=None):
+        """Distance from the turtle to (x, y) or to another turtle."""
+        if isinstance(x, Turtle):
+            x, y = x.position()
+        elif y is None:
+            x, y = x
+        return math.hypot(x - self._x, y - self._y)
+
+    def towards(self, x, y=None):
+        """Heading that points from the turtle to (x, y) — use with setheading()."""
+        if isinstance(x, Turtle):
+            x, y = x.position()
+        elif y is None:
+            x, y = x
+        return math.degrees(math.atan2(y - self._y, x - self._x)) % 360
+
+    # -- Accepted so tutorial code doesn't crash (the drawing appears all at once) --
+
+    def speed(self, speed=None):
+        return 0
+
+    def hideturtle(self):
+        pass
+
+    def showturtle(self):
+        pass
+
+    def shape(self, name=None):
+        return "classic"
+
     # -- Standard turtle aliases --
-    fd  = forward
-    bk  = backward
-    rt  = right
-    lt  = left
+    fd = forward
+    bk = backward
+    back = backward
+    rt = right
+    lt = left
     seth = setheading
-    pu  = penup
-    pd  = pendown
+    setpos = goto
+    setposition = goto
+    pu = penup
+    up = penup
+    pd = pendown
+    down = pendown
+    width = pensize
     pos = position
+    ht = hideturtle
+    st = showturtle
 
     # -- Canvas control --
 
     def clear(self):
-        """Clear all drawn commands."""
-        self._commands = []
+        """Erase everything this turtle has drawn (keeps position/heading)."""
+        kept = [c for c in self._screen.commands if c[0] != self._id]
+        self._screen.commands = kept
+        # Erased drawing no longer counts towards the size cap.
+        self._screen.points = sum(len(c[1].get("points", ())) or 1 for c in kept)
+        self._screen.dirty = True
+        self._last_path = None
 
-    def bgcolor(self, color):
-        """Set background color."""
-        self._commands.insert(0, {"cmd": "bgcolor", "color": color})
+    def bgcolor(self, *args):
+        """Set the canvas background colour."""
+        self._screen.bg = _color(*args)
+        self._screen.dirty = True
 
     def done(self):
-        """Send all drawing commands to the Output Panel."""
-        _emit("application/vnd.pylearn.canvas+json", {
-            "commands": self._commands,
-            "width": self._width,
-            "height": self._height,
-        })
+        """Send the drawing to the Output Panel.
+
+        Calling done() again later updates the same picture instead of adding
+        a second one.
+        """
+        self._screen.emit()
+
+    mainloop = done
+    exitonclick = done
+
 
 
 # ---------------------------------------------------------------------------
@@ -433,4 +697,9 @@ def ask(prompt, *, color=None, size=None, background=None):
     if background is not None:
         payload["background"] = str(background)
     _emit("application/vnd.pylearn.scene+json", payload)
-    return input(prompt)
+    try:
+        return input(prompt)
+    finally:
+        # Hide the question box once answered, so it doesn't linger under the
+        # next say() and invite typing while the program isn't waiting.
+        _emit("application/vnd.pylearn.scene+json", {"type": "ask_done"})

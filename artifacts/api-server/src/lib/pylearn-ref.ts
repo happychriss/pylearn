@@ -109,23 +109,28 @@ t.backward(distance)      # move backward        — alias: t.bk(distance)
 t.right(angle)            # turn right (degrees)  — alias: t.rt(angle)
 t.left(angle)             # turn left (degrees)   — alias: t.lt(angle)
 t.setheading(angle)       # set absolute heading (0=right, 90=down, 180=left, 270=up) — alias: t.seth(angle)
-t.goto(x, y)              # jump to absolute pixel position (top-left origin, y-down)
+t.goto(x, y)              # jump to absolute pixel position (top-left origin, y-down) — alias: t.setpos(x, y)
+t.setx(x); t.sety(y)      # change only x or only y
+t.home()                  # back to the centre, facing right
 
 # Pen control
 t.penup()                 # lift pen — move without drawing  — alias: t.pu()
 t.pendown()               # lower pen — draw as you move     — alias: t.pd()
-t.pensize(width)          # line width in pixels (default 2)
-t.pencolor("#ff0000")     # pen color — hex or name
+t.pensize(width)          # line width in pixels (default 2) — alias: t.width(width)
+t.pencolor("#ff0000")     # pen color — hex, name ("red", "light blue") or RGB (255, 0, 0)
 t.fillcolor("#00ff00")    # fill color used by begin_fill/end_fill
-t.color("#ff0000")              # set pen color only
+t.color("#ff0000")              # set pen AND fill color
 t.color("#ff0000", "#00ff00")   # set pen + fill color
-t.bgcolor("#0f172a")      # canvas background color
+t.color(255, 0, 0)              # RGB numbers work too
+t.bgcolor("#0f172a")      # canvas background color (default white)
 
 # Shapes
 t.dot(size=5, color=None)       # filled dot at current position
-t.circle(radius)                # full circle
+t.circle(radius)                # full circle; centre is radius px to the turtle's LEFT
+                                # (facing right → circle is ABOVE the turtle). Negative radius = other side.
 t.circle(radius, extent=120)    # arc — extent is the angle swept in degrees (120 = one-third circle)
 t.write("hello", font_size=16)  # text at current position
+t.write("hi", align="center", font=("Arial", 24, "bold"))  # standard turtle style also works
 
 # Fill — use begin_fill / end_fill to fill any closed shape
 t.fillcolor("yellow")
@@ -136,11 +141,20 @@ t.end_fill()        # fills the enclosed area with fillcolor
 # State
 t.position()              # returns (x, y)  — alias: t.pos()
 t.heading()               # returns current angle in degrees
-t.clear()                 # erase all drawn commands
-t.done()                  # ← REQUIRED: sends the drawing to the Output Panel
+t.xcor(); t.ycor()        # current x / y
+t.distance(x, y)          # distance to a point (or another turtle)
+t.towards(x, y)           # heading that points at (x, y) — use with t.setheading()
+t.clear()                 # erase everything this turtle drew
+t.done()                  # sends the drawing to the Output Panel (always call it at the end;
+                          # if forgotten, the drawing is still shown when the program ends)
+
+# Several turtles (e.g. a race) all draw on ONE shared canvas.
+# speed(), hideturtle(), showturtle() and shape() are accepted but do nothing —
+# the drawing appears all at once when done() is called (no animation).
+# Very large drawings are capped at about 20,000 points.
 \`\`\`
 
-IMPORTANT — only use the methods listed above. Do NOT use: speed(), stamp(), pencolor() with two args, xcor(), ycor(), towards(), distance(), undo(), tracer(), hideturtle(), showturtle(), shape(), screen(), Screen(), turtlesize(), shapesize(), or any other standard Python turtle module method not listed here.
+IMPORTANT — only use the methods listed above. Do NOT use: stamp(), undo(), tracer(), onclick(), onkey(), listen(), screen(), Screen(), turtlesize(), shapesize(), \`import turtle\`, or any other standard Python turtle module feature not listed here. Do not rely on speed() for animation — it has no effect.
 
 ---
 

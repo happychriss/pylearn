@@ -80,7 +80,9 @@ t.backward(50)        # bk(50)   — move backward N pixels
 t.right(90)           # rt(90)   — turn right N degrees
 t.left(45)            # lt(45)   — turn left N degrees
 t.setheading(180)     # seth(180) — set absolute heading (0=right, 90=down, 180=left, 270=up)
-t.goto(x, y)          # jump to absolute position (draws if pen is down)
+t.goto(x, y)          # setpos(x, y) — jump to absolute position (draws if pen is down)
+t.setx(x); t.sety(y)  # change only x or only y
+t.home()              # back to the centre, facing right
 ```
 
 ### Pen
@@ -88,12 +90,13 @@ t.goto(x, y)          # jump to absolute position (draws if pen is down)
 ```python
 t.penup()             # pu() — lift pen — move without drawing
 t.pendown()           # pd() — lower pen — draw as you move
-t.pensize(3)          # line width in pixels (default 2)
-t.pencolor("#ff0000") # pen colour — hex string or name
+t.pensize(3)          # width(3) — line width in pixels (default 2)
+t.pencolor("#ff0000") # pen colour — hex, name ("light blue" ok) or RGB (255, 0, 0)
 t.fillcolor("#00ff00")# fill colour used by begin_fill/end_fill
-t.color("#ff0000")            # set pen colour only
+t.color("#ff0000")            # set pen + fill colour (like standard turtle)
 t.color("#ff0000", "#00ff00") # set pen + fill colour
-t.bgcolor("#0f172a")  # canvas background colour
+t.color(255, 0, 0)            # RGB numbers work too (pen + fill)
+t.bgcolor("#0f172a")  # canvas background colour (default white)
 ```
 
 ### Shapes & Fill
@@ -102,10 +105,12 @@ t.bgcolor("#0f172a")  # canvas background colour
 t.dot()               # filled dot at current position (default size 5)
 t.dot(10)             # dot with explicit size
 t.dot(10, "#ff0000")  # dot with size + colour
-t.circle(50)          # full circle, radius 50 (negative = opposite direction)
+t.circle(50)          # full circle, centre 50 px to the turtle's LEFT (facing right → above); negative = other side
 t.circle(50, extent=120)  # arc — 120° sweep (one-third of a circle)
 t.write("hello")      # text at current position, default font_size=16
 t.write("hi", font_size=24)
+t.write("hi", 24)     # older lessons: second argument is the size
+t.write("hi", align="center", font=("Arial", 24, "bold"))  # standard turtle style
 
 # Fill any closed shape:
 t.fillcolor("yellow")
@@ -119,11 +124,18 @@ t.end_fill()          # closes and fills with fillcolor
 ```python
 x, y = t.position()   # pos() — returns (x, y) tuple
 angle = t.heading()   # returns current heading in degrees
-t.clear()             # erase all drawn commands (keeps position/heading)
-t.done()              # ← REQUIRED: sends drawing to Output Panel
+t.xcor(); t.ycor()    # current x / y
+t.distance(x, y)      # distance to a point or another turtle
+t.towards(x, y)       # heading pointing at (x, y)
+t.clear()             # erase what this turtle drew (keeps position/heading)
+t.done()              # sends drawing to Output Panel (shown at exit anyway if forgotten)
 ```
 
-> **Only use the methods listed above.** Do not use standard Python `turtle` module methods that are not listed here — they do not exist in pylearn's Turtle class (`begin_poly`, `stamp`, `speed`, `tracer`, `Screen`, etc.).
+- All turtles in a program share **one canvas**; calling `done()` again updates that canvas instead of adding a second one.
+- `speed()`, `hideturtle()`, `showturtle()`, `shape()` are accepted and do nothing (no animation; the picture appears at once).
+- Drawings are capped at ~20,000 points (a warning is printed) to protect slow classroom WiFi.
+
+> **Only use the methods listed above.** Do not use standard Python `turtle` module features that are not listed here — they do not exist in pylearn's Turtle class (`begin_poly`, `stamp`, `tracer`, `onclick`, `Screen`, `import turtle`, etc.).
 
 ---
 
@@ -184,7 +196,10 @@ say("Highlighted message", color="white", size=18, background="#cc0000")
 
 answer = ask("What do you do next?")       # waits for player input, returns string
 answer = ask("Your name?", color="cyan", size=20)
+ask("Press Enter to continue")             # an empty answer is allowed
 ```
+
+The question box disappears once the player has answered. `scene("Forest")` matches built-in backgrounds case-insensitively.
 
 Defaults: `color="white"` (say) / `color` light-blue (ask), `size=16`, `background=None` (transparent).
 

@@ -12,9 +12,26 @@ import type { DisplayMessage, AdventureState, SpriteState } from '@/hooks/use-di
 
 interface RendererProps {
   data: unknown;
+  mime?: string;
 }
 
 // -- Plotly Renderer --
+
+// Plotly 3 dropped the old string form of `title` ("title": "My Chart") — it is
+// silently ignored. Older student code, the docs and AI suggestions still use it,
+// so convert string titles (layout + axes) to the { text } form.
+function normalizeTitles(layout: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...layout };
+  for (const [key, value] of Object.entries(out)) {
+    if (key === 'title' && typeof value === 'string') {
+      out.title = { text: value };
+    } else if (/^[xy]axis\d*$/.test(key) && value && typeof value === 'object') {
+      const axis = value as Record<string, unknown>;
+      if (typeof axis.title === 'string') out[key] = { ...axis, title: { text: axis.title } };
+    }
+  }
+  return out;
+}
 
 function PlotlyRenderer({ data }: RendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -23,19 +40,20 @@ function PlotlyRenderer({ data }: RendererProps) {
     const container = containerRef.current;
     if (!container) return;
     const plotData = data as { data?: Plotly.Data[]; layout?: Partial<Plotly.Layout> };
+    const layout = normalizeTitles((plotData.layout ?? {}) as Record<string, unknown>) as Partial<Plotly.Layout>;
 
     Plotly.newPlot(
       container,
       plotData.data ?? [],
       {
-        ...(plotData.layout ?? {}),
+        ...layout,
         // The chart sits on a white card (see render wrapper), so use a light theme:
         // dark text on white keeps the title, legend, and axis labels readable. A dark
         // theme here made the legend/title near-white on white — i.e. "all light grey".
         paper_bgcolor: 'white',
         plot_bgcolor: 'white',
         font: { color: '#0f172a' },
-        legend: { font: { color: '#0f172a' }, ...(plotData.layout?.legend ?? {}) },
+        legend: { font: { color: '#0f172a' }, ...(layout.legend ?? {}) },
         margin: { t: 40, r: 20, b: 40, l: 50 },
       },
       { responsive: true, displayModeBar: false }
@@ -64,8 +82,9 @@ function CanvasRenderer({ data }: RendererProps) {
     canvas.width = w;
     canvas.height = h;
 
-    // Default background
-    ctx.fillStyle = '#1e293b';
+    // Default background: white, like standard Python turtle. The default pen is
+    // black, so a dark default made a first `t.forward(100)` invisible.
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
 
     for (const cmd of canvasData.commands || []) {
@@ -99,6 +118,23 @@ function CanvasRenderer({ data }: RendererProps) {
           break;
         }
 
+        case 'path': {
+          // A run of connected turtle lines, sent as one point list to keep the
+          // payload small: [[x, y], [x, y], ...]
+          const pts = cmd.points as Array<[number, number]>;
+          if (pts && pts.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+            ctx.strokeStyle = cmd.color as string || '#000';
+            ctx.lineWidth = cmd.width as number || 2;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+          }
+          break;
+        }
+
         case 'polygon': {
           const pts = cmd.points as Array<{ x: number; y: number }>;
           if (pts && pts.length > 2) {
@@ -123,15 +159,21 @@ function CanvasRenderer({ data }: RendererProps) {
           }
           break;
 
-        case 'text':
-          ctx.fillStyle = cmd.color as string || '#fff';
-          ctx.font = `${cmd.size || 16}px monospace`;
+        case 'text': {
+          ctx.fillStyle = cmd.color as string || '#000';
+          const weight = cmd.weight ? `${cmd.weight} ` : '';
+          const family = (cmd.family as string) || 'monospace';
+          ctx.font = `${weight}${cmd.size || 16}px ${family}, sans-serif`;
+          const align = cmd.align as string;
+          ctx.textAlign = align === 'center' || align === 'right' ? align : 'left';
           ctx.fillText(cmd.text as string, cmd.x as number, cmd.y as number);
+          ctx.textAlign = 'left';
           break;
+        }
 
         case 'clear':
           ctx.clearRect(0, 0, w, h);
-          ctx.fillStyle = '#1e293b';
+          ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, w, h);
           break;
       }
@@ -153,8 +195,13 @@ function CanvasRenderer({ data }: RendererProps) {
 
 // -- Image Renderer --
 
-function ImageRenderer({ data }: RendererProps & { mime?: string }) {
-  const src = `data:image/png;base64,${data as string}`;
+function ImageRenderer({ data, mime }: RendererProps) {
+  const type = mime && mime.startsWith('image/') ? mime : 'image/png';
+  const raw = String(data ?? '');
+  // display(svg_string, mime="image/svg+xml") sends raw SVG markup, not base64.
+  const src = type === 'image/svg+xml' && raw.trimStart().startsWith('<')
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw)}`
+    : `data:${type};base64,${raw}`;
   return (
     <div className="flex justify-center p-2">
       <img src={src} alt="Output" className="max-w-full max-h-[400px] rounded-lg border border-white/10" />
@@ -173,11 +220,11 @@ function HtmlRenderer({ data }: RendererProps) {
   // scrollable box instead of auto-resize.
   const srcDoc = `<!DOCTYPE html>
     <html><head><style>
-      body { margin: 8px; font-family: system-ui, sans-serif; color: #e2e8f0; background: transparent; font-size: 14px; }
+      body { margin: 8px; font-family: system-ui, sans-serif; color: #0f172a; background: transparent; font-size: 14px; }
       table { border-collapse: collapse; width: 100%; }
-      th, td { border: 1px solid #475569; padding: 6px 10px; text-align: left; }
-      th { background: rgba(51,65,85,0.5); font-weight: 600; }
-      tr:nth-child(even) { background: rgba(51,65,85,0.2); }
+      th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+      th { background: #f1f5f9; font-weight: 600; }
+      tr:nth-child(even) { background: #f8fafc; }
     </style></head><body>${data as string}</body></html>`;
 
   return (
@@ -193,7 +240,7 @@ function HtmlRenderer({ data }: RendererProps) {
 
 function TextRenderer({ data }: RendererProps) {
   return (
-    <pre className="text-sm text-slate-300 whitespace-pre-wrap p-3 font-mono">
+    <pre className="text-sm text-slate-800 whitespace-pre-wrap p-3 font-mono">
       {String(data)}
     </pre>
   );
@@ -383,8 +430,8 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
       };
     }
 
-    if (BUILT_IN_BACKGROUNDS[bg]) {
-      return { background: BUILT_IN_BACKGROUNDS[bg] };
+    if (BUILT_IN_BACKGROUNDS[bgLower.trim()]) {
+      return { background: BUILT_IN_BACKGROUNDS[bgLower.trim()] };
     }
 
     return { background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)' };
@@ -413,10 +460,14 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
 
   const handleImmersiveSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
-    if (!onInput || !inputValue) return;
+    // Empty answers are allowed: "Press Enter to continue" is a common pattern.
+    if (!onInput) return;
+    // A typed answer is always sent (the program may wait on a plain input()); an
+    // empty Enter only when the scene is really asking something.
+    if (!inputValue && !adventureState.question) return;
     onInput(inputValue + '\r');
     setInputValue('');
-  }, [onInput, inputValue]);
+  }, [onInput, inputValue, adventureState.question]);
 
   return (
     <div ref={containerRef} className="h-full relative overflow-hidden" style={getBackgroundStyle()}>
@@ -576,8 +627,8 @@ export function OutputPanel({
               {displayMessages.map((msg, i) => {
                 const Renderer = getRenderer(msg.mime);
                 return (
-                  <div key={msg.id || i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
-                    <Renderer data={msg.data} />
+                  <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
+                    <Renderer data={msg.data} mime={msg.mime} />
                   </div>
                 );
               })}
@@ -642,8 +693,8 @@ export function OutputPanel({
         {displayMessages.map((msg, i) => {
           const Renderer = getRenderer(msg.mime);
           return (
-            <div key={msg.id || i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
-              <Renderer data={msg.data} />
+            <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
+              <Renderer data={msg.data} mime={msg.mime} />
             </div>
           );
         })}
