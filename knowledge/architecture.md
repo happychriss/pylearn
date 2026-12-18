@@ -38,9 +38,9 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 
 | File | Role |
 |------|------|
-| `ptyManager.ts` | Spawns Python via node-pty (wrapped in `bash -c "ulimit -t 30; exec python3 ..."`); strips `\x00PYLEARN_DISPLAY\x00` markers, emits `display-event`. Enforces per-run guards: 30s CPU (`ulimit -t`), 60s idle, **5 min wall-clock hard cap**, **2 MB output cap**, and a **30 concurrent-session** ceiling |
+| `ptyManager.ts` | Spawns Python via node-pty inside a sandbox (see Security Notes → Python sandbox); strips `\x00PYLEARN_DISPLAY\x00` markers, emits `display-event`. Guarantees **exactly one** exit event per run and waits briefly after exit so the last output (tracebacks) is not lost. All limits are env-tunable (`PYLEARN_*`) |
 | `display-protocol.ts` | Pure parser for the `\x00PYLEARN_DISPLAY\x00{json}\x00` marker stream (handles markers split across PTY chunks). Extracted from ptyManager so it is unit-tested |
-| `websocket.ts` | WebSocket server; relays terminal I/O and display events browser ↔ PTY. Per-student output/display/exit events go **only to admins viewing that student's room** (`broadcastToAdminsViewing`), not to every admin socket |
+| `websocket.ts` | WebSocket server; relays terminal I/O and display events browser ↔ PTY. Per-student output/display/exit events go **only to admins viewing that student's room** (`broadcastToAdminsViewing`). The message listener is attached **before** async auth (messages are buffered), so a Run clicked while reconnecting is not lost. Sends `run-state` on connect and `server-restarting` on shutdown. Limits: 2 MB `maxPayload`, per-socket message rate, students may only use their own room, output skipped when a socket's `bufferedAmount` > 1 MB, dead sockets terminated by a ping/pong check, a student's program is stopped 90 s after their last tab disconnects |
 | `wsState.ts` | In-memory map of active WebSocket connections per user |
 | `auth.ts` | Session auth (DB-backed in `sessionsTable`) + Google OAuth (openid-client) + `LOCAL_AUTH` mode; `cleanupExpiredSessions()` runs hourly |
 | `safety.ts` | Pure input-sanitization helpers (`safeScriptFilename`, `isUnsafePathSegment`, `getSafeReturnTo`); unit-tested |
@@ -57,6 +57,8 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 ## Frontend (`artifacts/pylearn/src/`)
 
 **Stack:** React 19, Vite, Monaco Editor, xterm.js, Tailwind CSS v4, Radix UI, TanStack Query, Zustand, Wouter
+
+**Network/browser robustness:** Monaco is bundled locally (`src/lib/monaco-setup.ts`, core editor + Python only) instead of loading from cdn.jsdelivr.net, which school networks may block. `use-websocket.ts` reconnects with jitter, immediately on `online`/tab-visible, detects dead sockets by an unanswered ping (safe in throttled background tabs), and never queues `run-code`/`pty-input` while offline (the student gets a "no connection" message instead). `index.html` shows a German/English banner on browsers too old for Tailwind v4 (needs ~Chrome 111, Safari 16.4, Firefox 128).
 
 **Key areas:**
 - `pages/StudentWorkspace.tsx` — main student view (editor + terminal + output panel); accepts optional `isTeacherDemo` prop which shows a "← Dashboard" back button
@@ -230,6 +232,9 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - `lib/safety.ts` → `safety.test.ts` (filename / path-segment / redirect sanitization)
 - `lib/display-protocol.ts` → `display-protocol.test.ts` (marker parsing, incl. split-across-chunks + malformed JSON)
 - `lib/suggestion-apply.ts` → `suggestion-apply.test.ts` (AI suggestion match/apply)
+- `lib/ptyManager.ts` → `ptyManager.guard.test.ts` — runs **real Python** misbehaving like students (infinite loop, memory/fork bomb, print/display flood, unterminated marker, disk fill, secrets, background children, Run mashing, fd leak). Needs `python3`; sandbox-only cases run when tests run as root.
+
+**Chaos class (load test):** `pnpm --filter @workspace/api-server chaos -- --minutes 5 --server-pid <pid>` runs a full class of bot students (20 by default: good kids, loopers, button mashers, bad Wi-Fi, hackers, AI hammerer) plus a measured canary against a server started with `LOCAL_AUTH=true`, and prints a pass/fail table. It refuses `*.fly.dev`. Use `--no-hackers` against a server without the sandbox. 2026-12-15 result on a 4-core box: new code 10/10 pass; previous `main` had canary Run p95 3.5 s and lost 6 of 8 Run clicks after reconnect.
 
 > The repo-wide `tsc` typecheck currently has **pre-existing** errors unrelated to these (missing `cheatSheetsTable` export, the `integrations-openai` lib, Express handler `any`s). The real compile gates are the esbuild (api-server) and Vite (pylearn) builds run by `scripts/local-server.sh`.
 
@@ -238,7 +243,13 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 ## Security Notes
 
 - **CORS:** locked to `APP_URL` env var (`http://localhost:8080` fallback in dev). Set `APP_URL=https://your-app.fly.dev` in Fly secrets.
-- **Python sandbox:** each execution runs under `bash ulimit -t 30` (30s CPU). Layered limits in `ptyManager.ts`: 60s idle timeout (`IDLE_TIMEOUT_MS`), a 5-minute absolute wall-clock cap (`MAX_WALL_MS` — catches low-CPU loops that keep printing, which `ulimit -t` and the idle timer miss), a 2 MB per-run output cap (`MAX_OUTPUT_BYTES`), and a 30 concurrent-session ceiling (`MAX_CONCURRENT_SESSIONS`). Run-code filenames are sanitized (`safeScriptFilename`) so they can't escape the temp dir.
+- **Python sandbox (`ptyManager.ts`):**
+  - When the server runs as root on Linux (the Fly container), each run gets its **own unprivileged uid** from a pool (20000+) via `setpriv --clear-groups --no-new-privs`. Student code cannot read server files or `/proc/1/environ`, cannot signal Node or classmates' programs, and on stop/exit **everything the uid started is killed** (`kill -9 -1` run as that uid). Locally (not root / macOS) runs keep the dev's uid but get all other limits.
+  - Environment is an **allowlist** (PATH, HOME, LANG, TERM, PYTHON*): server secrets are never visible to `os.environ`.
+  - Inherited file descriptors above 2 are closed before `exec`: node-pty otherwise leaks other students' pty masters into the child. (No redirection on that bash loop, or stderr/tracebacks get lost.)
+  - ulimits: CPU 15 s, virtual memory 400 MB, file size 20 MB, 256 open files, 32 processes (per-run uid only), no core files; `oom_score_adj=1000` for Python, `-500` for Node; `nice -n 10`.
+  - Run limits: idle 10 min (long on purpose: `input()` / adventure reading), wall clock 30 min, terminal output 2 MB, display output 20 MB / 20,000 events, single unterminated marker 8 MB, 40 concurrent runs, Run ignored within 300 ms of the previous one.
+  - A sweep every 60 s deletes files sandbox uids left in /tmp, /var/tmp, /dev/shm. `UPLOAD_BASE` is chmod 700. Run-code filenames are sanitized (`safeScriptFilename`).
 - **File uploads:** multer enforces an 8 MB per-file limit on adventure image uploads; `userId` path segments are validated (`isUnsafePathSegment`) on image fetch routes.
 - **Untrusted student output:** students can emit display events by printing the marker; the `text/html` renderer uses `srcDoc` + empty `sandbox` (no scripts, opaque origin).
 - **AI credits:** decremented atomically (`ai_credits - 1` guarded by `> 0`), not charged when the provider key is missing, refunded on failure, and streaming stops if the student disconnects.
@@ -253,5 +264,8 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - App: `fly deploy` from `src/` (uses `src/Dockerfile` + `src/fly.toml`)
 - DB: Fly Postgres (`pylearn-db`, machine `286d552a530328`) attached via `DATABASE_URL`; configured with **autostart=true / autostop=true** — wakes automatically when the app receives traffic, sleeps when idle. No manual DB start needed before deploys.
 - Volume: `pylearn_data` mounted at `/data` for adventure image uploads
+- VM: `shared-cpu-2x`, 1 GB, 512 MB swap. Shared CPUs get 6.25% per vCPU baseline and only ~5 s burst after scale-to-zero, which a full class running loops can exhaust. Upgrading to `performance-1x` / 2 GB is an open cost decision (see the comment in `fly.toml`).
+- `kill_signal = SIGTERM` (10 s): the server tells browsers "restarting" and stops programs cleanly. Health check on `/api/healthz`. `tini` is PID 1 in the image to reap zombie processes.
+- `fly logs` shows `[health] event loop lag ...` lines when the server gets sluggish (p99 > 200 ms per minute).
 - Secrets: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL`
 - Local dev: see "Local dev on donald" in `CLAUDE.md` (`pnpm --filter @workspace/api-server dev` plus `pnpm --filter @workspace/pylearn dev`, with Vite proxying `/api`)

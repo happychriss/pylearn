@@ -9,7 +9,15 @@
 # ============================================================
 
 app = "pylearn"
-primary_region = "lhr"  # London — change to nearest region
+primary_region = "lhr"  # change to the region nearest to your users
+
+# Graceful shutdown: the server tells every browser "restarting" and stops
+# student programs cleanly before exiting (see src/index.ts).
+kill_signal = "SIGTERM"
+kill_timeout = 10
+
+# A memory spike slows down instead of the kernel killing the server.
+swap_size_mb = 512
 
 [build]
   dockerfile = "Dockerfile"
@@ -26,15 +34,29 @@ primary_region = "lhr"  # London — change to nearest region
   auto_start_machines = true      # Wake on incoming request (~2-3s)
   min_machines_running = 0        # Scale to zero when no one is using it
 
+  # A full class x 2-3 tabs + HTTP keep-alives + teacher stays well under this.
   [http_service.concurrency]
     type = "connections"
-    hard_limit = 100
-    soft_limit = 80
+    hard_limit = 200
+    soft_limit = 150
+
+  # Lets Fly notice a hung server (not just a crashed one) and restart it.
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/healthz"
 
 # WebSocket support — max idle timeout (15 min)
 [http_service.http_options]
   idle_timeout = 900
 
+# Sizing (open decision, costs more): shared CPUs start with only ~5 s of burst after
+# scale-to-zero and then throttle to 6.25%, so a full class pressing Run at once can
+# freeze everyone. A dedicated CPU fixes that and is billed only while the machine runs:
+#   size = "performance-1x"
+#   memory = "2gb"
 [[vm]]
   size = "shared-cpu-2x"
   memory = "1gb"
