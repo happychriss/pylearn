@@ -1,5 +1,6 @@
 import React from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
+import '@/lib/monaco-setup';
 import { useWorkspaceStore } from '@/store/workspace';
 import type { editor as MonacoEditor } from 'monaco-editor';
 

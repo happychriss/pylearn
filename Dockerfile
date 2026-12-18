@@ -5,9 +5,11 @@
 
 FROM node:24-slim
 
-# Install Python 3 for PTY execution + build tools for node-pty
+# Install Python 3 for PTY execution + build tools for node-pty.
+# util-linux provides setpriv (runs each student program as its own unprivileged
+# user), tini reaps zombie processes left by student programs.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 build-essential && \
+    apt-get install -y --no-install-recommends python3 build-essential util-linux tini && \
     rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g pnpm@10.33.2
@@ -49,4 +51,5 @@ ENV NODE_ENV=production
 
 EXPOSE 8080
 
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "artifacts/api-server/dist/index.cjs"]
