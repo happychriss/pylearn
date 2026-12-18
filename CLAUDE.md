@@ -1,3 +1,75 @@
+# PyLearn: working on donald
+
+PyLearn is a classroom Python IDE for kids aged 11 to 14. Development runs **natively on donald**. There is no dev container any more, and nothing lives under `/workspace`.
+
+## Session start
+
+1. Read `requirements.md` (what is being built and its status) and `VISION.md` (what matters).
+2. Read `knowledge/architecture.md` and `knowledge/pylearn-library.md`.
+3. Skim `skills/` for the task at hand (deploys: `skills/fly-deployment.md`).
+
+## Environments
+
+| | Where | Purpose |
+|---|---|---|
+| **Test** | donald, `~/Projects/ClaudeCode/junior-uni/src` | Develop and test locally |
+| **Production** | Fly.io app `pylearn` (`https://pylearn.fly.dev`) | Used in class |
+
+- **A push to `main` deploys to Fly.io immediately** (GitHub Actions `deploy.yml`). Always work on a branch and open a PR. Merging the PR is the deploy.
+- Testing on Fly.io before a lesson is fine. Students only use the app during lessons.
+- There is no separate staging server.
+
+## Local dev on donald
+
+```bash
+pnpm install                                  # pnpm only, never npm/yarn
+pnpm --filter @workspace/api-server dev       # API + WebSocket on :8080, reads .env.local
+pnpm --filter @workspace/pylearn dev          # Vite on :5173, proxies /api to :8080
+```
+
+- Open `http://localhost:5173/api/login` to sign in as the local teacher (`LOCAL_AUTH=true`, no password).
+- Local DB: `pylearn` on donald's Postgres (unix socket, user `development`). `.env.local` (gitignored) holds `DATABASE_URL`, `PORT`, `LOCAL_AUTH`, `FLY_API_TOKEN`.
+- Schema changes: edit `lib/db/src/schema`, then `pnpm --filter @workspace/db run push` (never `push-force`).
+- API contract: edit `lib/api-spec/openapi.yaml`, then `pnpm --filter @workspace/api-spec codegen`. Never hand-edit generated files.
+- Fly CLI: `~/.fly/bin/flyctl` with `FLY_API_TOKEN` from `.env.local`.
+
+## Before every PR
+
+```bash
+pnpm run typecheck
+pnpm --filter @workspace/api-server test
+```
+
+For changes to running code, terminals, WebSockets or AI: also start the app locally and try it in the browser.
+
+## Standing approvals (auto mode)
+
+Claude may do these without asking first:
+
+- Create branches, commit, push **feature branches**, open PRs and update them.
+- Run typecheck, tests, builds, and the local dev servers. Install dependencies with pnpm.
+- Read and write the **local** database on donald, and push the schema to it.
+- Read-only access to production on Fly.io: `fly logs`, `fly status`, and `SELECT` queries on `pylearn-db`.
+- Edit `knowledge/`, `skills/`, `requirements.md` and this file to keep them current.
+
+Claude asks Chriss first for:
+
+- **Merging a PR**, because that deploys to production.
+- Any write to production: `fly deploy`, `fly secrets`, `fly machine` changes, or any DB change on Fly.io.
+- Deleting data or files outside the repo.
+
+Never: push to `main`, force-push, `git reset --hard`, or `drizzle-kit push --force`. `.claude/settings.json` enforces most of this, and GitHub branch protection does the rest.
+
+## Teaching rules (from VISION.md)
+
+- Students never start from a blank editor.
+- The AI explains rather than solves.
+- Robustness beats features: 15 to 20 students at once, so favor error handling, reconnects and resource limits.
+
+## GitNexus
+
+The section below applies when the GitNexus MCP tools are available. If they are not, fall back to grep and reading the code, and state the blast radius yourself before editing shared code.
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 

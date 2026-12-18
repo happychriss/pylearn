@@ -2,7 +2,7 @@
 
 ## Project Type
 
-Follow `/workspace/skills/project-setup.md` for working conventions, folder structure, knowledge flow, and development workflow.
+Follow `skills/project-setup.md` for working conventions, folder structure, knowledge flow, and development workflow.
 
 ---
 
@@ -14,7 +14,7 @@ Students write Python in a browser IDE (Monaco editor), run it server-side via a
 
 **Status:** Active — in classroom use with ~14 students.
 
-**Source:** `/workspace/src/`
+**Source:** this repo (`~/Projects/ClaudeCode/junior-uni/src` on donald)
 
 Architecture reference: `knowledge/architecture.md`
 PyLearn library API: `knowledge/pylearn-library.md`
