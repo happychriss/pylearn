@@ -164,7 +164,7 @@ hide_sprite("hero")                      # remove a sprite from the scene
 
 Sprites are PNG/JPG images uploaded via the Images panel, referenced by name without extension.
 Images are stored per account (a teacher upload is not visible to students). Without an image the sprite is a small box with its name, so an emoji name (`show_sprite("🐉", x=200, y=200)`) works as a quick figure; the box ignores `size`. `scene()` clears sprites and `say()` messages, so call `say()` after `scene()`.
-`display_image()` needs an image file next to the program; workspace files are text, so in practice it only shows images the program wrote itself.
+`display_image("cat.jpg")` shows a picture uploaded in the Images panel: on every Run the student's uploads are copied next to the program (`copyUserUploads` in `ptyManager.ts`). Use the name with extension there, and without extension in `scene()` / `show_sprite()`.
 
 > **Animation limitation — do not use rapid `move_sprite` loops.**
 > Each `move_sprite` call is a WebSocket round-trip: Python → server → browser → React → CSS transition.

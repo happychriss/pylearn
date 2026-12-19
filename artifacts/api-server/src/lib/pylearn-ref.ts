@@ -246,12 +246,12 @@ HTML output is shown in a sandboxed box about 300 px high: HTML and CSS work, Ja
 
 \`\`\`python
 pylearn.display_image("photo.png")   # reads the file, sends it as base64 to Output Panel
-                                     # file must be in the same folder as the script
 \`\`\`
 
-Workspace files are text files, so a student cannot put a photo next to the program: display_image only
-works for image files the program creates itself. Pictures uploaded in the Images panel are for adventure
-scenes: \`scene("name")\` as background or \`show_sprite("name", x, y)\` as a figure.
+Upload the picture in the Images panel first (jpg, png, gif or webp). On every Run, the student's uploaded
+pictures are copied next to the program, so use the file name WITH its extension: \`display_image("cat.jpg")\`.
+The same uploads also work in adventure scenes, there by name WITHOUT extension: \`scene("cat")\`, \`show_sprite("cat", x, y)\`.
+The Images panel is hidden in the chat mode.
 
 ---
 
