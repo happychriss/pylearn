@@ -242,6 +242,9 @@ importers:
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
+      playwright-core:
+        specifier: ^1.66.1
+        version: 1.66.1
       tsx:
         specifier: 'catalog:'
         version: 4.21.0
@@ -3123,6 +3126,11 @@ packages:
   picomatch@4.0.3:
     resolution: {integrity: sha512-5gTmgEY/sqK6gFXLIsQNH19lWb4ebPDLA4SdLP7dsWkIXHWlG66oPuVvXSGFPppYZz8ZDZq0dYYrbHfBCVUb1Q==}
     engines: {node: '>=12'}
+
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   plotly.js-basic-dist-min@3.5.0:
     resolution: {integrity: sha512-JDts7ox4UYRFxBxH9xtLv1cr1SdogAyvdH6zJfCiNx6Ge8/Yg6vg9LxDObec8+9HLQ5/HfeMTnXRMiVQ0bOy4Q==}
@@ -6508,6 +6516,8 @@ snapshots:
   picomatch@2.3.1: {}
 
   picomatch@4.0.3: {}
+
+  playwright-core@1.66.1: {}
 
   plotly.js-basic-dist-min@3.5.0: {}
 

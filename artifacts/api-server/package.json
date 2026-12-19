@@ -41,6 +41,7 @@
     "@types/node": "catalog:",
     "@types/ws": "^8",
     "esbuild": "^0.27.3",
+    "playwright-core": "^1.66.1",
     "tsx": "catalog:"
   }
 }
