@@ -3,22 +3,11 @@ import { jsonrepair } from "jsonrepair";
 import { eq, and, gt, sql } from "drizzle-orm";
 import { db, filesTable, aiConfigTable, usersTable, studentAccountsTable } from "@workspace/db";
 import { AiChatBody, AcceptSuggestionBody, AcceptSuggestionResponse } from "@workspace/api-zod";
-import { getOpenAiClient } from "@workspace/integrations-openai-ai-server";
-import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenAI } from "@google/genai";
-import { PYLEARN_LIBRARY_REFERENCE } from "../lib/pylearn-ref";
+import { buildSystemPrompt, buildConversation } from "../lib/ai-prompt";
+import { resolveApiKey, streamFromProvider } from "../lib/ai-provider";
 import { applyChanges, type RawChange } from "../lib/suggestion-apply";
 
 const router: IRouter = Router();
-
-// Model IDs are centralized so they are easy to review/update in one place when a
-// provider rotates or deprecates a snapshot (a hardcoded, deprecated id silently
-// 500s mid-lesson). Keep these current.
-const MODELS = {
-  openai: "gpt-4o",
-  anthropic: "claude-sonnet-4-6",
-  gemini: "gemini-2.0-flash",
-} as const;
 
 async function getAiConfig() {
   let [config] = await db.select().from(aiConfigTable);
@@ -26,17 +15,6 @@ async function getAiConfig() {
     [config] = await db.insert(aiConfigTable).values({}).returning();
   }
   return config;
-}
-
-function resolveApiKey(config: { provider: string; apiKey: string | null }): string | null {
-  if (config.provider === "openai") return null;
-  const key = config.apiKey;
-  if (!key) return null;
-  if (key.startsWith("ENV:")) {
-    const envName = key.slice(4);
-    return process.env[envName] || null;
-  }
-  return key;
 }
 
 router.get("/ai/student-config", async (req, res): Promise<void> => {
@@ -47,42 +25,6 @@ router.get("/ai/student-config", async (req, res): Promise<void> => {
   const config = await getAiConfig();
   res.json({ mode: config.mode });
 });
-
-const SUGGESTION_INSTRUCTION = `
-
----
-## Code Change Format (system — do not modify)
-
-When suggesting a code change, end your response with exactly this block:
-
----SUGGESTION---
-{
-  "explanation": "brief explanation of what changed",
-  "new_content": "the COMPLETE updated program from the first line to the last"
-}
----END_SUGGESTION---
-
-Content rules:
-1. new_content is the ENTIRE file after your change — every line of the program, not just the parts you touched. The student's editor is replaced with exactly this text, so anything you leave out is deleted.
-2. Change ONLY what the student asked for. Keep every other line byte-for-byte identical to the current file — same code, comments, blank lines, and indentation.
-3. If you use a pylearn function that the file does not import yet, add the import in new_content:
-   - For functions used with the module prefix (e.g. pylearn.show): add \`import pylearn\` at the top if not present.
-   - For adventure functions called directly (scene, say, ask, show_sprite, move_sprite, show_text, clear_text): add the names to a \`from pylearn import ...\` line — extend the existing line if there is one instead of adding a duplicate.
-   - For \`time.sleep\` or any other stdlib module: add the import if missing.
-
-CRITICAL JSON rules — the block is machine-parsed. Any violation breaks the apply button for the student:
-4. The content between ---SUGGESTION--- and ---END_SUGGESTION--- must be valid JSON. No exceptions.
-5. No comments inside the JSON — not // and not /* */. Comments are not valid JSON.
-6. No trailing commas after the last item in an object.
-7. All strings must use double quotes. Escape internal double quotes as \\".
-   Example — Python line  print("Hello")  becomes in JSON  "print(\"Hello\")".
-8. Newlines inside new_content must be written as \\n, not literal line breaks.
-
-Output rules:
-9. Do NOT show the modified code in a \`\`\`python block as well — the suggestion block is the only place for code.
-10. Do NOT wrap the suggestion block in triple backticks. Use the literal ---SUGGESTION--- and ---END_SUGGESTION--- markers exactly as shown.
-11. Emit at most ONE suggestion block per response.
-12. For explanations with no code change, omit the block entirely.`;
 
 interface RawSuggestionPayload {
   explanation: string;
@@ -208,95 +150,6 @@ function extractSuggestion(
   return { text: fullText, suggestion: null };
 }
 
-async function streamFromProvider(
-  config: { provider: string; apiKey: string | null; mode: string },
-  systemPrompt: string,
-  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-  res: import("express").Response,
-  shouldStop: () => boolean = () => false
-): Promise<string> {
-  let fullContent = "";
-
-  if (config.provider === "openai") {
-    const client = getOpenAiClient(config.apiKey);
-    const stream = await client.chat.completions.create({
-      model: MODELS.openai,
-      max_completion_tokens: 8192,
-      messages,
-      stream: true,
-    });
-
-    for await (const chunk of stream) {
-      if (shouldStop()) break;
-      const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        fullContent += content;
-        res.write(`data: ${JSON.stringify({ type: "text", content })}\n\n`);
-      }
-    }
-  } else if (config.provider === "anthropic") {
-    const apiKey = resolveApiKey(config);
-    if (!apiKey) {
-      const errMsg = "Error: Anthropic API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
-      res.write(`data: ${JSON.stringify({ type: "text", content: errMsg })}\n\n`);
-      return errMsg;
-    }
-    
-    const anthropic = new Anthropic({ apiKey });
-    const nonSystemMessages = messages
-      .filter(m => m.role !== "system")
-      .map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
-
-    const stream = anthropic.messages.stream({
-      model: MODELS.anthropic,
-      max_tokens: 8192,
-      system: systemPrompt,
-      messages: nonSystemMessages,
-    });
-
-    for await (const event of stream) {
-      if (shouldStop()) break;
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        const content = event.delta.text;
-        fullContent += content;
-        res.write(`data: ${JSON.stringify({ type: "text", content })}\n\n`);
-      }
-    }
-  } else if (config.provider === "gemini") {
-    const apiKey = resolveApiKey(config);
-    if (!apiKey) {
-      const errMsg = "Error: Gemini API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
-      res.write(`data: ${JSON.stringify({ type: "text", content: errMsg })}\n\n`);
-      return errMsg;
-    }
-    
-    const genAI = new GoogleGenAI({ apiKey });
-    const nonSystemMessages = messages
-      .filter(m => m.role !== "system")
-      .map(m => ({
-        role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-        parts: [{ text: m.content }],
-      }));
-
-    const response = await genAI.models.generateContentStream({
-      model: MODELS.gemini,
-      config: { systemInstruction: systemPrompt },
-      contents: nonSystemMessages,
-    });
-
-    for await (const chunk of response) {
-      if (shouldStop()) break;
-      const text = chunk.text;
-      if (text) {
-        fullContent += text;
-        res.write(`data: ${JSON.stringify({ type: "text", content: text })}\n\n`);
-      }
-    }
-  }
-
-  return fullContent;
-}
-
 router.post("/ai/chat", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Not authenticated" });
@@ -357,53 +210,14 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
     }
   };
 
-  let systemPrompt: string;
-  if (config.mode === "chat") {
-    systemPrompt = config.chatSystemPrompt;
-  } else if (config.mode === "suggestion") {
-    systemPrompt = config.suggestionSystemPrompt;
-  } else {
-    systemPrompt = config.agentSystemPrompt;
-  }
-
-  // Library reference: injected for any code-aware mode
-  if (config.mode === "suggestion" || config.mode === "agent") {
-    systemPrompt += `\n\n---\n${PYLEARN_LIBRARY_REFERENCE}`;
-  }
-  // Diff/suggestion format: agent mode only — hardcoded, not editable by the teacher
-  if (config.mode === "agent") {
-    systemPrompt += SUGGESTION_INSTRUCTION;
-  }
-
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-    { role: "system", content: systemPrompt },
-  ];
-
-  if (parsed.data.conversationHistory) {
-    for (const msg of parsed.data.conversationHistory) {
-      // Strip any leaked suggestion markers from history so they don't confuse the AI
-      const content = msg.content
-        .replace(/---SUGGESTION---[\s\S]*?---END_SUGGESTION---/g, '')
-        .replace(/```suggestion\s*\n[\s\S]*?\n```/g, '')
-        .trim();
-      messages.push({
-        role: msg.role as "user" | "assistant",
-        content,
-      });
-    }
-  }
-
-  // Inject the current file AFTER history so the AI always sees the freshest state last.
-  // Placing it before history caused the AI to use old mental models from previous turns
-  // when generating old_text, leading to "Could not find" errors on multi-turn edits.
-  if (parsed.data.fileContext) {
-    messages.push({
-      role: "system",
-      content: `Current file (${parsed.data.filename || "untitled.py"}):\n\`\`\`python\n${parsed.data.fileContext}\n\`\`\``,
-    });
-  }
-
-  messages.push({ role: "user", content: parsed.data.message });
+  // Teacher prompt + fixed ground rules + level rules + PyLearn reference (all modes).
+  const systemPrompt = buildSystemPrompt(config);
+  const conversation = buildConversation({
+    message: parsed.data.message,
+    history: parsed.data.conversationHistory,
+    fileContext: parsed.data.fileContext,
+    filename: parsed.data.filename,
+  });
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -419,8 +233,8 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
     const fullContent = await streamFromProvider(
       { provider: config.provider, apiKey: config.apiKey, mode: config.mode },
       systemPrompt,
-      messages,
-      res,
+      conversation,
+      (content) => res.write(`data: ${JSON.stringify({ type: "text", content })}\n\n`),
       shouldStop
     );
 

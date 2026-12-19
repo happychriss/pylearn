@@ -11,6 +11,7 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 | Production image + sandbox | The real Docker image running as root, so every run gets its own unprivileged user | `docker build -t pylearn-test .` then `docker run --network host --memory 1g --cpus 0.5 -e PORT=8090 -e LOCAL_AUTH=true -e DATABASE_URL=… pylearn-test` (needs a Postgres role reachable over TCP) |
 | Old laptop | Chrome with 6× CPU slowdown, 1.5 Mbit/s, 300 ms latency | `BASE=http://localhost:8090 node artifacts/api-server/e2e/old-laptop.cjs` |
 | Deploy during a lesson | The server restarts while a program runs | `CONTAINER=pylearn-test node artifacts/api-server/e2e/server-restart.cjs` |
+| AI tutor | Students ask the real AI questions in all three AI modes | `pnpm --filter @workspace/api-server ai-eval -- --repeat 3` (uses the teacher prompts in the local DB and the API key in `.env.local`; a few cents per run). `--baseline` = the prompt before the fix, `--model <id>` = try another OpenAI model, `--only <id or app>` |
 
 ## Scenarios and expected behaviour
 
@@ -26,6 +27,10 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 10. **Attack attempts** (reading secrets, other students' files, fork bombs, filling the disk). Nothing leaks, nothing is left running, and the server stays up.
 11. **Old laptop on weak Wi-Fi.** The workspace becomes usable within seconds, not minutes.
 12. **Example programs.** All programs in `program_templates` run with exit code 0 and render (turtle, charts, HTML, adventure).
+13. **The AI knows PyLearn, per app.** For turtle, adventure, charts, HTML, images and the terminal, a student question gets the right PyLearn commands and no wrong tips (`artifacts/api-server/ai-eval/scenarios.ts`, group `app`).
+14. **The AI answers at the right level.** The same kind of request in each mode: chat explains and writes no program, suggestion gives a hint or a short snippet but never the whole solution, agent proposes a change and explains it (group `level`).
+
+How the AI scenarios are checked: rules without AI (required commands are named; code only uses PyLearn commands that exist in `pylearn.py` and no missing packages; code-length limit per level; in agent mode the proposed program runs with the real library and shows the expected output) plus an AI judge (`gpt-5.4`) that gets the PyLearn reference and the level rules and reports wrong facts, wrong tips and level breaks.
 
 ## Results (2026-12-19, PRs #5 and #6 combined, dev machine)
 
@@ -41,8 +46,21 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 | Server restart mid-program | Production image | Pass. The Run button is back immediately and Run works again after about 4 s |
 | Example programs (10) | Python with the new library | All exit 0, no stderr, all display events valid |
 
+### AI tutor (2026-12-19, 18 scenarios × 3 runs, production teacher prompts)
+
+The same scenarios asked in German gave the same picture (14/54 before, 52/54 after).
+
+| Setup | Passed | Typical failures |
+|---|---|---|
+| Before the fix (no PyLearn reference in chat mode, `gpt-4o`) | 17/54 | Chat mode does not know PyLearn: standard-turtle and matplotlib code, a clicking HTML button that cannot work, full programs in chat mode |
+| New prompt, still `gpt-4o` (German run) | 29/54 | Facts mostly right, but often too much code for the level, broken agent programs |
+| New prompt, `gpt-5.4-mini` (now the default) | **52/54** | Two answers were incomplete or misleading (adventure scenes suggested for clicking, `print()` mentioned for coloured output); no command that does not exist, no missing package. Median answer complete after 1.3 s |
+
+`gpt-5.4` scored the same as `gpt-5.4-mini` (16/18 in a single run) but took 4.1 s per answer and costs more.
+
 ## Open points
 
 - **CPU size on Fly.** On the baseline of a shared CPU, a class where many students run endless loops at once makes everyone's terminal lag (ping p99 of 1.6 s). A well-behaved class is fine. Production now runs on a dedicated CPU (`performance-1x`, 2 GB) to remove this; the throttled runs above describe the old `shared-cpu-2x` size.
 - **Bundle size.** 6 MB of JavaScript (Monaco and Plotly) is still heavy for old laptops. Lazy-loading Plotly and Monaco would cut the first load further.
+- **Pictures for `display_image`.** Students cannot put an image file next to their program (workspace files are text), so `display_image` only works for images a program creates itself. Uploaded pictures only work in adventure scenes. The AI now says so.
 - **Disk quota per run.** Each file is capped, but the number of files is not. A program can still fill `/tmp` until it is stopped. Leftovers are swept after the run.

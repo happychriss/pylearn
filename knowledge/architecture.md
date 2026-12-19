@@ -131,19 +131,24 @@ Single file on PYTHONPATH. No dependencies beyond stdlib. `show()` renders any o
 
 Full API reference: **`knowledge/pylearn-library.md`**.
 
-`api-server/src/lib/pylearn-ref.ts` is the machine-readable version — auto-injected into agent/suggestion AI prompts and shown in the admin Library tab. Keep it in sync with `pylearn.py` whenever functions are added or changed.
+`api-server/src/lib/pylearn-ref.ts` is the machine-readable version — auto-injected into the AI prompt of every mode (chat, suggestion, agent) and shown in the admin Library tab. Keep it in sync with `pylearn.py` whenever functions are added or changed: `pylearn-ref.test.ts` fails when a public command is missing from it or when it shows a command that does not exist.
 
 ---
 
 ## AI Assistant (`routes/ai.ts`)
 
-Three modes, configured by teacher in Admin → AI Settings:
+Three modes (levels), configured by teacher in Admin → AI Settings. The prompt is built in `lib/ai-prompt.ts`:
+teacher prompt (editable) + PyLearn reference + fixed ground rules + fixed level rules (+ change format in agent mode).
+The provider call lives in `lib/ai-provider.ts`. OpenAI model: `gpt-5.4-mini` (`MODELS` in `ai-provider.ts`, override with `PYLEARN_OPENAI_MODEL`).
 
-| Mode | Prompt used | Code changes | Credits |
+| Mode | Level rule (fixed) | Code changes | Credits |
 |------|-------------|-------------|---------|
-| `chat` | `chatSystemPrompt` | None | Yes (students) |
-| `suggestion` | `suggestionSystemPrompt` + PyLearn lib ref | None (hints only) | No |
-| `agent` | `agentSystemPrompt` + PyLearn lib ref + `SUGGESTION_INSTRUCTION` | Yes — diff UI | No |
+| `chat` | Explains commands, at most 1–2 single lines of code, never a program; honest that an AI is not a program | None | Yes (students) |
+| `suggestion` | Hints, one snippet of up to 5 lines, never the whole program | None (hints only) | Yes (students) |
+| `agent` | Proposes a change to the file and explains it | Yes — diff UI | Yes (students) |
+
+The current file is sent inside the last user message (not as an extra system message, which Anthropic and Gemini dropped).
+`pnpm --filter @workspace/api-server ai-eval` checks the real AI against 18 classroom scenarios (see `docs/test-scenarios.md`).
 
 **Agent diff pipeline:**
 1. AI returns `---SUGGESTION---` JSON block with a `changes` array of `{old_text, new_text}` pairs
@@ -232,6 +237,8 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - `lib/safety.ts` → `safety.test.ts` (filename / path-segment / redirect sanitization)
 - `lib/display-protocol.ts` → `display-protocol.test.ts` (marker parsing, incl. split-across-chunks + malformed JSON)
 - `lib/suggestion-apply.ts` → `suggestion-apply.test.ts` (AI suggestion match/apply)
+- `lib/ai-prompt.ts` → `ai-prompt.test.ts` (every mode gets the reference, the ground rules and only its own level)
+- `lib/pylearn-ref.ts` → `pylearn-ref.test.ts` (reference and `pylearn.py` in step, examples run)
 - `lib/ptyManager.ts` → `ptyManager.guard.test.ts` — runs **real Python** misbehaving like students (infinite loop, memory/fork bomb, print/display flood, unterminated marker, disk fill, secrets, background children, Run mashing, fd leak). Needs `python3`; sandbox-only cases run when tests run as root.
 
 **Chaos class (load test):** `pnpm --filter @workspace/api-server chaos -- --minutes 5 --server-pid <pid>` runs a full class of bot students (20 by default: good kids, loopers, button mashers, bad Wi-Fi, hackers, AI hammerer) plus a measured canary against a server started with `LOCAL_AUTH=true`, and prints a pass/fail table. It refuses `*.fly.dev`. Use `--no-hackers` against a server without the sandbox. 2026-12-15 result on a 4-core box: new code 10/10 pass; previous `main` had canary Run p95 3.5 s and lost 6 of 8 Run clicks after reconnect.
