@@ -1,0 +1,114 @@
+/**
+ * Talks to the configured AI provider (OpenAI, Anthropic or Gemini) and streams the answer.
+ * Used by the /ai/chat route and by the AI eval script (scripts/ai-eval.ts), so both see the same behaviour.
+ */
+import { getOpenAiClient } from "@workspace/integrations-openai-ai-server";
+import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
+import type { ChatTurn } from "./ai-prompt";
+
+// Model IDs are centralized so they are easy to review/update in one place when a
+// provider rotates or deprecates a snapshot (a hardcoded, deprecated id silently
+// 500s mid-lesson). Keep these current. PYLEARN_OPENAI_MODEL overrides the OpenAI model
+// (used by the AI eval to compare models).
+export const MODELS = {
+  openai: "gpt-5.4-mini",
+  anthropic: "claude-sonnet-4-6",
+  gemini: "gemini-2.0-flash",
+} as const;
+
+export function resolveApiKey(config: { provider: string; apiKey: string | null }): string | null {
+  if (config.provider === "openai") return null;
+  const key = config.apiKey;
+  if (!key) return null;
+  if (key.startsWith("ENV:")) {
+    const envName = key.slice(4);
+    return process.env[envName] || null;
+  }
+  return key;
+}
+
+export async function streamFromProvider(
+  config: { provider: string; apiKey: string | null; mode: string },
+  systemPrompt: string,
+  conversation: ChatTurn[],
+  onText: (text: string) => void,
+  shouldStop: () => boolean = () => false
+): Promise<string> {
+  let fullContent = "";
+
+  if (config.provider === "openai") {
+    const client = getOpenAiClient(config.apiKey);
+    const stream = await client.chat.completions.create({
+      model: process.env.PYLEARN_OPENAI_MODEL || MODELS.openai,
+      max_completion_tokens: 8192,
+      messages: [{ role: "system" as const, content: systemPrompt }, ...conversation],
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      if (shouldStop()) break;
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        fullContent += content;
+        onText(content);
+      }
+    }
+  } else if (config.provider === "anthropic") {
+    const apiKey = resolveApiKey(config);
+    if (!apiKey) {
+      const errMsg = "Error: Anthropic API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
+      onText(errMsg);
+      return errMsg;
+    }
+    
+    const anthropic = new Anthropic({ apiKey });
+    const nonSystemMessages = conversation.map(m => ({ role: m.role, content: m.content }));
+
+    const stream = anthropic.messages.stream({
+      model: MODELS.anthropic,
+      max_tokens: 8192,
+      system: systemPrompt,
+      messages: nonSystemMessages,
+    });
+
+    for await (const event of stream) {
+      if (shouldStop()) break;
+      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        const content = event.delta.text;
+        fullContent += content;
+        onText(content);
+      }
+    }
+  } else if (config.provider === "gemini") {
+    const apiKey = resolveApiKey(config);
+    if (!apiKey) {
+      const errMsg = "Error: Gemini API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
+      onText(errMsg);
+      return errMsg;
+    }
+    
+    const genAI = new GoogleGenAI({ apiKey });
+    const nonSystemMessages = conversation.map(m => ({
+        role: m.role === "assistant" ? ("model" as const) : ("user" as const),
+        parts: [{ text: m.content }],
+      }));
+
+    const response = await genAI.models.generateContentStream({
+      model: MODELS.gemini,
+      config: { systemInstruction: systemPrompt },
+      contents: nonSystemMessages,
+    });
+
+    for await (const chunk of response) {
+      if (shouldStop()) break;
+      const text = chunk.text;
+      if (text) {
+        fullContent += text;
+        onText(text);
+      }
+    }
+  }
+
+  return fullContent;
+}

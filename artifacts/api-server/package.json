@@ -8,7 +8,8 @@
     "build": "tsx ./build.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test src/lib/*.test.ts",
-    "chaos": "tsx ./chaos/chaos-class.ts"
+    "chaos": "tsx ./chaos/chaos-class.ts",
+    "ai-eval": "tsx --env-file=../../.env.local ./ai-eval/ai-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",

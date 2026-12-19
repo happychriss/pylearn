@@ -4,14 +4,15 @@
  * SINGLE SOURCE OF TRUTH for the pylearn API.
  *
  * This file is used in two ways:
- *   1. Injected automatically into all AI system prompts (suggest + agent mode)
- *      so the AI knows the correct imports and function signatures.
+ *   1. Injected automatically into the AI system prompt of EVERY mode (chat, suggestion, agent;
+ *      see lib/ai-prompt.ts) so the AI knows the correct imports and function signatures.
  *   2. Exposed via GET /api/admin/ai-library-ref for the admin "Library" tab
  *      — readable documentation for the teacher.
  *
  * MAINTENANCE: keep this in sync with python-modules/pylearn.py.
  * Whenever you add or change a function in pylearn.py, update this file.
  * Both the AI and the teacher docs update automatically.
+ * pylearn-ref.test.ts fails when a public pylearn.py function or method is missing here.
  */
 
 export const PYLEARN_LIBRARY_REFERENCE = `
@@ -23,6 +24,29 @@ Students always import from **pylearn**:
 import pylearn
 # or cherry-pick: from pylearn import scene, say, ask
 \`\`\`
+
+## All commands at a glance
+
+| App | Commands |
+|---|---|
+| Terminal | \`print()\`, \`input()\` (plain Python) |
+| Turtle drawing | \`pylearn.Turtle(width, height)\`, then \`t.forward\`, \`t.backward\`, \`t.left\`, \`t.right\`, \`t.goto\`, \`t.setheading\`, \`t.penup\`, \`t.pendown\`, \`t.pensize\`, \`t.pencolor\`, \`t.fillcolor\`, \`t.color\`, \`t.begin_fill\`, \`t.end_fill\`, \`t.circle\`, \`t.dot\`, \`t.write\`, \`t.bgcolor\`, \`t.position\`, \`t.heading\`, \`t.clear\`, \`t.done\` |
+| Charts | \`pylearn.Figure(title, height)\`, \`fig.line\`, \`fig.points\`, \`fig.bar\`, \`pylearn.show(fig)\` |
+| Adventure | \`scene\`, \`say\`, \`ask\`, \`show_sprite\`, \`move_sprite\`, \`hide_sprite\`, \`show_text\`, \`clear_text\` |
+| HTML | \`pylearn.show(html_string)\`, \`pylearn.display(html, mime="text/html")\` |
+| Images | \`pylearn.display_image(filename)\` |
+
+## Common wrong tips — never give these
+
+- \`import turtle\`, \`turtle.Screen()\`, \`screen.mainloop()\`, \`turtle.done()\`: wrong. Use \`t = pylearn.Turtle()\` and \`t.done()\`.
+- Turtle coordinates like in standard Python (0, 0 in the middle, y up, negative values): wrong. In PyLearn (0, 0) is the TOP-LEFT corner, y grows DOWNWARD, and the turtle starts in the centre (300, 200).
+- \`t.speed()\` for animation, \`t.stamp()\`, \`t.onclick()\`, \`t.onkey()\`: not available (speed does nothing).
+- \`matplotlib\`, \`numpy\`, \`pandas\`, \`pygame\`, \`tkinter\`, \`requests\`: not installed. Charts use \`pylearn.Figure\`.
+- In an adventure, use \`say()\` and \`ask()\` for the story, not \`print()\` / \`input()\`: the scene is what the player looks at.
+- \`scene()\` clears sprites AND the \`say()\` messages. Call \`say()\` after \`scene()\`, not before.
+- JavaScript in HTML output (\`<script>\`, \`onclick\`, canvas games): it does not run. HTML output is a static box about 300 px high.
+- Files that a program writes (e.g. a highscore file) are gone after the run.
+- Turtle and adventure commands cannot be mixed in one program.
 
 ---
 
@@ -149,7 +173,9 @@ t.done()                  # sends the drawing to the Output Panel (always call i
                           # if forgotten, the drawing is still shown when the program ends)
 
 # Several turtles (e.g. a race) all draw on ONE shared canvas.
-# speed(), hideturtle(), showturtle() and shape() are accepted but do nothing —
+# Also accepted from standard turtle tutorials: up()/down(), isdown(), setposition(x, y),
+# t.mainloop() and t.exitonclick() (both the same as t.done()).
+# speed(), hideturtle()/ht(), showturtle()/st() and shape() are accepted but do nothing —
 # the drawing appears all at once when done() is called (no animation).
 # Very large drawings are capped at about 20,000 points.
 \`\`\`
@@ -175,7 +201,8 @@ move_sprite("hero", x=200, y=80)           # instant move
 move_sprite("hero", x=200, y=80, duration=0.5)  # animated move over 0.5 seconds
 hide_sprite("hero")                        # remove a sprite from the scene
 
-# NOTE: scene() automatically clears all sprites — each scene starts with a fresh cast.
+# NOTE: scene() automatically clears all sprites AND the say() messages — each scene starts fresh.
+#       Call say() AFTER scene().
 # Text labels (show_text) are NOT cleared by scene() — they act as persistent HUD overlays.
 
 # Text labels (HUD / score / overlay) — same 0–500 coordinate space
@@ -196,6 +223,10 @@ answer = ask("Your name?", color="cyan", size=20)
 
 Sprites: upload a PNG/JPG image named e.g. \`hero.png\` via the Images panel, then
 reference it by name (without extension): \`show_sprite("hero", 50, 80)\`.
+Images are stored per account: an image the teacher uploads is not visible to students.
+Without an uploaded image, the sprite is shown as a small box with its name, so an emoji as the name
+(\`show_sprite("🐉", x=200, y=200)\`) is a quick figure without uploading anything
+(the box ignores \`size\`, so the emoji stays small).
 
 ---
 
@@ -206,6 +237,9 @@ pylearn.display("<h1>Hello</h1><p>Any HTML works here.</p>", mime="text/html")
 pylearn.show("<b>Shortcut</b>: show() on a string renders it as HTML too")
 \`\`\`
 
+HTML output is shown in a sandboxed box about 300 px high: HTML and CSS work, JavaScript does not run
+(no \`<script>\`, no \`onclick\`). Keep the content small.
+
 ---
 
 ## Images
@@ -214,6 +248,10 @@ pylearn.show("<b>Shortcut</b>: show() on a string renders it as HTML too")
 pylearn.display_image("photo.png")   # reads the file, sends it as base64 to Output Panel
                                      # file must be in the same folder as the script
 \`\`\`
+
+Workspace files are text files, so a student cannot put a photo next to the program: display_image only
+works for image files the program creates itself. Pictures uploaded in the Images panel are for adventure
+scenes: \`scene("name")\` as background or \`show_sprite("name", x, y)\` as a figure.
 
 ---
 
