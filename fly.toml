@@ -52,14 +52,13 @@ swap_size_mb = 512
 [http_service.http_options]
   idle_timeout = 900
 
-# Sizing (open decision, costs more): shared CPUs start with only ~5 s of burst after
-# scale-to-zero and then throttle to 6.25%, so a full class pressing Run at once can
-# freeze everyone. A dedicated CPU fixes that and is billed only while the machine runs:
-#   size = "performance-1x"
-#   memory = "2gb"
+# Sizing: shared CPUs start with only ~5 s of burst after scale-to-zero and then
+# throttle to 6.25%, so a full class pressing Run at once can freeze everyone.
+# A dedicated CPU avoids that. It is billed only while the machine runs, and the
+# machine stops on its own when idle (auto_stop_machines above).
 [[vm]]
-  size = "shared-cpu-2x"
-  memory = "1gb"
+  size = "performance-1x"
+  memory = "2gb"
 
 # Persistent volume for adventure image uploads
 [mounts]

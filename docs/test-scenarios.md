@@ -43,6 +43,6 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 
 ## Open points
 
-- **CPU size on Fly.** On the baseline of a shared CPU, a class where many students run endless loops at once makes everyone's terminal lag (ping p99 of 1.6 s). A well-behaved class is fine. A dedicated CPU (`performance-1x`) would remove this, but it costs more. This is a cost decision, and `fly.toml` keeps the current size.
+- **CPU size on Fly.** On the baseline of a shared CPU, a class where many students run endless loops at once makes everyone's terminal lag (ping p99 of 1.6 s). A well-behaved class is fine. Production now runs on a dedicated CPU (`performance-1x`, 2 GB) to remove this; the throttled runs above describe the old `shared-cpu-2x` size.
 - **Bundle size.** 6 MB of JavaScript (Monaco and Plotly) is still heavy for old laptops. Lazy-loading Plotly and Monaco would cut the first load further.
 - **Disk quota per run.** Each file is capped, but the number of files is not. A program can still fill `/tmp` until it is stopped. Leftovers are swept after the run.

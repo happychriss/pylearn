@@ -34,7 +34,7 @@ Quoting through `ssh console -C` is fiddly. Piping a base64-encoded script into 
 | Postgres | `pylearn-db` | `286d552a530328` |
 
 - App URL: https://pylearn.fly.dev
-- App machine: `shared-cpu-2x` / 1GB, process group `app`, mounts volume `pylearn_data` → `/data` (adventure image uploads — currently ~8 files / 5.3M)
+- App machine: `performance-1x` / 2GB, process group `app`, mounts volume `pylearn_data` → `/data` (adventure image uploads — currently ~8 files / 5.3M)
 - DB (`pylearn-db`) is a separate Fly app configured with **autostart=true / autostop=true** — it wakes automatically when the app connects and sleeps when idle. `fly-server.sh deploy`/`start` also call `_ensure_db_machine` which re-asserts those flags and starts it if stopped. No manual DB start is normally needed.
 
 ---
