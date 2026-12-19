@@ -264,7 +264,7 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - App: `fly deploy` from `src/` (uses `src/Dockerfile` + `src/fly.toml`)
 - DB: Fly Postgres (`pylearn-db`, machine `286d552a530328`) attached via `DATABASE_URL`; configured with **autostart=true / autostop=true** — wakes automatically when the app receives traffic, sleeps when idle. No manual DB start needed before deploys.
 - Volume: `pylearn_data` mounted at `/data` for adventure image uploads
-- VM: `shared-cpu-2x`, 1 GB, 512 MB swap. Shared CPUs get 6.25% per vCPU baseline and only ~5 s burst after scale-to-zero, which a full class running loops can exhaust. Upgrading to `performance-1x` / 2 GB is an open cost decision (see the comment in `fly.toml`).
+- VM: `performance-1x` (dedicated CPU), 2 GB, 512 MB swap. Shared CPUs get only 6.25% per vCPU baseline and ~5 s burst after scale-to-zero, which a full class running loops can exhaust. The machine stops when idle, so it is billed mainly during lessons.
 - `kill_signal = SIGTERM` (10 s): the server tells browsers "restarting" and stops programs cleanly. Health check on `/api/healthz`. `tini` is PID 1 in the image to reap zombie processes.
 - `fly logs` shows `[health] event loop lag ...` lines when the server gets sluggish (p99 > 200 ms per minute).
 - Secrets: `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL`
