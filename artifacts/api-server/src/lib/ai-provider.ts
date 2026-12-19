@@ -1,6 +1,6 @@
 /**
  * Talks to the configured AI provider (OpenAI, Anthropic or Gemini) and streams the answer.
- * Used by the /ai/chat route and by the AI eval script (scripts/ai-eval.ts), so both see the same behaviour.
+ * Used by the /ai/chat route and by the AI eval script (ai-eval/ai-eval.ts), so both see the same behaviour.
  */
 import { getOpenAiClient } from "@workspace/integrations-openai-ai-server";
 import Anthropic from "@anthropic-ai/sdk";
@@ -41,11 +41,13 @@ export async function streamFromProvider(
     const client = getOpenAiClient(config.apiKey);
     const stream = await client.chat.completions.create({
       model: process.env.PYLEARN_OPENAI_MODEL || MODELS.openai,
-      max_completion_tokens: 8192,
+      // gpt-5.x models count hidden reasoning tokens against this cap too, so leave room for a whole file.
+      max_completion_tokens: 16384,
       messages: [{ role: "system" as const, content: systemPrompt }, ...conversation],
       stream: true,
     });
 
+    let finishReason: string | null = null;
     for await (const chunk of stream) {
       if (shouldStop()) break;
       const content = chunk.choices[0]?.delta?.content;
@@ -53,6 +55,11 @@ export async function streamFromProvider(
         fullContent += content;
         onText(content);
       }
+      finishReason = chunk.choices[0]?.finish_reason ?? finishReason;
+    }
+    if (finishReason === "length") {
+      // Tell the student instead of leaving a half answer (an agent change would be incomplete).
+      throw new Error("The answer was too long and got cut off. Please ask for a smaller step.");
     }
   } else if (config.provider === "anthropic") {
     const apiKey = resolveApiKey(config);

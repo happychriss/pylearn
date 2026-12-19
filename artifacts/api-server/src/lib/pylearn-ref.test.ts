@@ -16,7 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const MODULES_DIR = path.join(here, "..", "python-modules");
 const api = pylearnApi(MODULES_DIR);
 
-const mentioned = (name: string) => new RegExp(`\\b${name}\\b`).test(REF);
+// Short names like "up", "show" or "say" are also ordinary words, so require code form: name( or .name or `name`.
+const mentioned = (name: string) => new RegExp(`(\\.${name}\\b|\\b${name}\\(|\`${name}\`)`).test(REF);
 
 test("every public pylearn function and class is in the reference", () => {
   const missing = api.functions.filter((n) => !mentioned(n));

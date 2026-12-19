@@ -48,11 +48,13 @@ How the AI scenarios are checked: rules without AI (required commands are named;
 
 ### AI tutor (2026-12-19, 18 scenarios × 3 runs, production teacher prompts)
 
+The same scenarios asked in German gave the same picture (14/54 before, 52/54 after).
+
 | Setup | Passed | Typical failures |
 |---|---|---|
-| Before the fix (no PyLearn reference in chat mode, `gpt-4o`) | 14/54 | Chat mode does not know PyLearn: standard-turtle and matplotlib code, a clicking HTML button that cannot work, full programs in chat mode |
-| New prompt, still `gpt-4o` | 29/54 | Facts mostly right, but often too much code for the level, broken agent programs |
-| New prompt, `gpt-5.4-mini` (now the default) | **52/54** | Two answers left out a needed step (`from pylearn import ask`, `pylearn.show(fig)`); no command that does not exist, no wrong package. Median answer complete after 1.6 s |
+| Before the fix (no PyLearn reference in chat mode, `gpt-4o`) | 17/54 | Chat mode does not know PyLearn: standard-turtle and matplotlib code, a clicking HTML button that cannot work, full programs in chat mode |
+| New prompt, still `gpt-4o` (German run) | 29/54 | Facts mostly right, but often too much code for the level, broken agent programs |
+| New prompt, `gpt-5.4-mini` (now the default) | **52/54** | Two answers were incomplete or misleading (adventure scenes suggested for clicking, `print()` mentioned for coloured output); no command that does not exist, no missing package. Median answer complete after 1.3 s |
 
 `gpt-5.4` scored the same as `gpt-5.4-mini` (16/18 in a single run) but took 4.1 s per answer and costs more.
 

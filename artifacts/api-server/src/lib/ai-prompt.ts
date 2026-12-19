@@ -150,13 +150,19 @@ export function buildConversation(input: {
   const turns: ChatTurn[] = [];
   for (const msg of input.history ?? []) {
     if (msg.role !== "user" && msg.role !== "assistant") continue;
-    const content = stripSuggestions(msg.content);
+    let content = stripSuggestions(msg.content);
+    // An answer that was only a change proposal is empty once stripped. Keep the turn, so user and
+    // assistant still alternate (Gemini requires it) and the AI knows it already answered.
+    if (!content && msg.role === "assistant") content = "(I proposed a code change.)";
     if (content) turns.push({ role: msg.role, content });
   }
   let last = input.message;
   if (input.fileContext) {
+    // A fence longer than any backtick run in the file, so a \`\`\` inside the code cannot close it.
+    const longestRun = Math.max(0, ...(input.fileContext.match(/`+/g) ?? []).map((r) => r.length));
+    const fence = "`".repeat(Math.max(3, longestRun + 1));
     last =
-      `Current file (${input.filename || "untitled.py"}):\n\`\`\`python\n${input.fileContext}\n\`\`\`\n\n` +
+      `Current file (${input.filename || "untitled.py"}):\n${fence}python\n${input.fileContext}\n${fence}\n\n` +
       `My question: ${input.message}`;
   }
   turns.push({ role: "user", content: last });

@@ -52,7 +52,24 @@ test("the current file goes into the last user message, after the history", () =
 test("no system turns reach the provider conversation (Anthropic and Gemini would drop them)", () => {
   const turns = buildConversation({
     message: "x",
-    history: [{ role: "system", content: "sneaky" }, { role: "assistant", content: "" }],
+    history: [{ role: "system", content: "sneaky" }],
   });
   assert.deepEqual(turns, [{ role: "user", content: "x" }]);
+});
+
+test("an answer that was only a change proposal keeps its turn, so roles still alternate", () => {
+  const turns = buildConversation({
+    message: "and now a door",
+    history: [
+      { role: "user", content: "add a roof" },
+      { role: "assistant", content: "---SUGGESTION---{}---END_SUGGESTION---" },
+    ],
+  });
+  assert.deepEqual(turns.map((t) => t.role), ["user", "assistant", "user"]);
+  assert.equal(turns[1].content, "(I proposed a code change.)");
+});
+
+test("backticks in the student's file cannot close the code fence", () => {
+  const [turn] = buildConversation({ message: "q", fileContext: 's = "```"\nprint(s)', filename: "a.py" });
+  assert.match(turn.content, /^Current file \(a\.py\):\n````python\n[\s\S]*\n````\n\nMy question: q$/);
 });

@@ -129,7 +129,7 @@ t = pylearn.Turtle(width=600, height=400)  # canvas size (default 600×400)
 
 # Movement
 t.forward(distance)       # move forward (pixels) — alias: t.fd(distance)
-t.backward(distance)      # move backward        — alias: t.bk(distance)
+t.backward(distance)      # move backward        — alias: t.bk(distance), t.back(distance)
 t.right(angle)            # turn right (degrees)  — alias: t.rt(angle)
 t.left(angle)             # turn left (degrees)   — alias: t.lt(angle)
 t.setheading(angle)       # set absolute heading (0=right, 90=down, 180=left, 270=up) — alias: t.seth(angle)

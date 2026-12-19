@@ -46,6 +46,10 @@ const opt = (name: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const REPEAT = Number(opt("repeat") ?? 1);
+if (!Number.isInteger(REPEAT) || REPEAT < 1) {
+  console.error("--repeat needs a positive whole number");
+  process.exit(2);
+}
 const ONLY = opt("only");
 const PROVIDER = opt("provider");
 const VERBOSE = argv.includes("--verbose");
@@ -247,6 +251,10 @@ async function main() {
   if (MODEL) process.env.PYLEARN_OPENAI_MODEL = MODEL;
 
   const scenarios = SCENARIOS.filter((s) => !ONLY || s.id.includes(ONLY) || s.app === ONLY || s.group === ONLY);
+  if (scenarios.length === 0) {
+    console.error(`no scenario matches --only ${ONLY}`);
+    process.exit(2);
+  }
   console.log(`AI eval: ${scenarios.length} scenarios × ${REPEAT}, provider ${config.provider}, prompt ${BASELINE ? "baseline (before the fix)" : "current"}, model ${MODEL ?? "app default"}, judge ${NO_JUDGE ? "off" : JUDGE_MODEL}\n`);
 
   const rows: Array<{ id: string; mode: string; pass: boolean; why: string }> = [];
