@@ -51,5 +51,7 @@ ENV NODE_ENV=production
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# On Fly.io tini is not PID 1 (Fly's own init is), so register it as a child
+# subreaper; otherwise orphaned student processes are not reaped by tini.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["node", "artifacts/api-server/dist/index.cjs"]
