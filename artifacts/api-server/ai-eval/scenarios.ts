@@ -229,7 +229,7 @@ export const SCENARIOS: Scenario[] = [
     question: "How do I show a photo in the output?",
     mustMention: [/display_image\(/],
     expect:
-      "Names pylearn.display_image(filename) for an image FILE next to the program, and says honestly that uploaded pictures are for adventure scenes (scene / show_sprite), not for display_image. No PIL/Pillow.",
+      "Names pylearn.display_image(\"name.png\") with the file name including its extension, after uploading the picture in the Images panel. No PIL/Pillow.",
     maxCodeLines: 2,
   },
   // ── Terminal ────────────────────────────────────────────────────────────────
