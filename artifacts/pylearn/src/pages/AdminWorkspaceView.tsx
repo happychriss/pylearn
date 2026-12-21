@@ -94,8 +94,8 @@ export default function AdminWorkspaceView() {
       if (msg.userId === studentId) {
         const exitCode = msg.exitCode as number;
         const text = exitCode === -1
-          ? '\r\n\x1b[33m[Stopped]\x1b[0m\r\n'
-          : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m[Exited with code ${exitCode}]\x1b[0m\r\n`;
+          ? `\r\n\x1b[33m${t('ui.stopped')}\x1b[0m\r\n`
+          : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m${t('ui.exited', { code: exitCode })}\x1b[0m\r\n`;
         terminalRef.current?.write(text);
       }
     });

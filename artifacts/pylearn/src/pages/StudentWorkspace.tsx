@@ -134,8 +134,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
       },
       (exitCode) => {
         const msg = exitCode === -1
-          ? '\r\n\x1b[33m[Stopped]\x1b[0m\r\n'
-          : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m[Exited with code ${exitCode}]\x1b[0m\r\n`;
+          ? `\r\n\x1b[33m${t('ui.stopped')}\x1b[0m\r\n`
+          : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m${t('ui.exited', { code: exitCode })}\x1b[0m\r\n`;
         terminalRef.current?.write(msg);
         setConsoleHasOutput(true);
       }
@@ -246,7 +246,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         setSaveStatus('saved');
         if (saveIndicatorTimerRef.current) clearTimeout(saveIndicatorTimerRef.current);
         saveIndicatorTimerRef.current = setTimeout(() => setSaveStatus('idle'), 1500);
-        if (showToast) toast({ title: "Saved!", description: "File saved." });
+        if (showToast) toast({ title: t('ui.saved'), description: t('ui.file_saved') });
       },
       onError: () => setSaveStatus('idle'),
     });
@@ -276,10 +276,10 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   };
 
   const handleHelp = () => {
-    helpReq.mutate({ data: { message: "I'm stuck on my code!" } }, {
+    helpReq.mutate({ data: { message: t('ui.help_message') } }, {
       onSuccess: () => {
-        emit('help-requested', { message: "I'm stuck on my code!" });
-        toast({ title: "Help Requested", description: "The teacher has been notified." });
+        emit('help-requested', { message: t('ui.help_message') });
+        toast({ title: t('ui.help_sent'), description: t('ui.help_sent_desc') });
       }
     });
   };
@@ -388,7 +388,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         {isVisualMode && showConsole && (
           <div className="px-3 py-1 flex items-center gap-1.5 shrink-0 bg-primary/80 text-primary-foreground/80 text-xs font-medium">
             <TerminalIcon className="w-3 h-3" />
-            Console
+            {t('ui.console')}
           </div>
         )}
 
@@ -424,7 +424,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         <div className="flex items-center gap-4">
           {isTeacherDemo && (
             <Button variant="ghost" size="sm" onClick={() => setLocation('/admin')} className="rounded-xl text-muted-foreground shrink-0">
-              <ArrowLeft className="w-4 h-4 mr-1" /> Dashboard
+              <ArrowLeft className="w-4 h-4 mr-1" /> {t('ui.dashboard')}
             </Button>
           )}
           <div className="flex items-center gap-2">
@@ -437,12 +437,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               {((profile?.firstName ?? (user as { firstName?: string } | null)?.firstName ?? 'S')[0] ?? 'S').toUpperCase()}
             </div>
             <span className="font-semibold text-sm text-foreground">
-              {[profile?.firstName ?? (user as { firstName?: string } | null)?.firstName, profile?.lastName ?? (user as { lastName?: string } | null)?.lastName].filter(Boolean).join(' ') || 'Student'}
+              {[profile?.firstName ?? (user as { firstName?: string } | null)?.firstName, profile?.lastName ?? (user as { lastName?: string } | null)?.lastName].filter(Boolean).join(' ') || t('ui.student')}
             </span>
             {wsStatus === 'connected' ? (
-              <Wifi size={14} className="text-green-500" aria-label="Connected"><title>Connected</title></Wifi>
+              <Wifi size={14} className="text-green-500" aria-label={t('ui.connected')}><title>{t('ui.connected')}</title></Wifi>
             ) : (
-              <WifiOff size={14} className="text-red-400 animate-pulse" aria-label="Connecting…"><title>Connecting…</title></WifiOff>
+              <WifiOff size={14} className="text-red-400 animate-pulse" aria-label={t('ui.connecting')}><title>{t('ui.connecting')}</title></WifiOff>
             )}
           </div>
           {teacherViewing && (
@@ -497,7 +497,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               size="icon"
               onClick={handleLogout}
               className="rounded-xl text-muted-foreground hover:text-destructive"
-              title="Log out"
+              title={t('common.logout')}
             >
               <LogOut className="w-4 h-4" />
             </Button>
@@ -533,7 +533,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
             <div className="flex-1 overflow-hidden">
               <PanelGroup direction="horizontal">
                 {/* Sidebar */}
-                <Panel defaultSize={15} minSize={10} maxSize={25}>
+                <Panel defaultSize={18} minSize={10} maxSize={25}>
                   <div className="h-full rounded-xl overflow-hidden shadow-sm">
                     <Sidebar onFileSelect={() => {}} aiMode={aiConfig?.mode} />
                   </div>
@@ -542,7 +542,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                 <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
 
                 {/* Main: Code | Output split */}
-                <Panel defaultSize={85}>
+                <Panel defaultSize={82}>
                   <PanelGroup direction="horizontal">
 
                     {/* Code Editor — hidden when code is fullscreened */}
@@ -567,13 +567,13 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                                 <Button variant="ghost" size="sm"
                                   onClick={() => editorRef.current?.trigger('keyboard', 'undo', null)}
                                   className={PANEL_HEADER_BTN}
-                                  title="Undo (Ctrl+Z)">
+                                  title={t('ui.undo')}>
                                   <Undo2 className="w-3 h-3" />
                                 </Button>
                                 <Button variant="ghost" size="sm"
                                   onClick={() => editorRef.current?.trigger('keyboard', 'redo', null)}
                                   className={PANEL_HEADER_BTN}
-                                  title="Redo (Ctrl+Y)">
+                                  title={t('ui.redo')}>
                                   <Redo2 className="w-3 h-3" />
                                 </Button>
                                 <div className="w-px h-4 bg-white/20 mx-0.5" />
@@ -600,13 +600,13 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                             )}
                             {fullscreenPanel === 'code' ? (
                               <Button variant="ghost" size="sm" onClick={() => setFullscreenPanel(null)}
-                                className={PANEL_HEADER_BTN}>
-                                <Minimize2 className="w-3 h-3" /> {t('workspace.exit_fullscreen')}
+                                className={PANEL_HEADER_BTN} title={t('workspace.exit_fullscreen')} aria-label={t('workspace.exit_fullscreen')}>
+                                <Minimize2 className="w-3 h-3" />
                               </Button>
                             ) : (
                               <Button variant="ghost" size="sm" onClick={() => setFullscreenPanel('code')}
-                                className={PANEL_HEADER_BTN}>
-                                <Maximize2 className="w-3 h-3" /> {t('workspace.fullscreen')}
+                                className={PANEL_HEADER_BTN} title={t('workspace.fullscreen')} aria-label={t('workspace.fullscreen')}>
+                                <Maximize2 className="w-3 h-3" />
                               </Button>
                             )}
                           </div>

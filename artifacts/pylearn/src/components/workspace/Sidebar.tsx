@@ -82,7 +82,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
         fetchImages();
       } else {
         const err = await res.json();
-        toast({ title: t('sidebar.upload_fail'), description: err.error || 'Unknown error', variant: 'destructive' });
+        toast({ title: t('sidebar.upload_fail'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
       }
     } catch {
       toast({ title: t('sidebar.upload_fail'), description: t('sidebar.network_error'), variant: 'destructive' });
@@ -112,12 +112,12 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
     const name = newFilename.endsWith('.py') ? newFilename : `${newFilename}.py`;
 
     if (openFiles.some(f => f.filename === name)) {
-      setCreateError(`"${name}" already exists`);
+      setCreateError(t('ui.file_exists', { name }));
       return;
     }
     const shadowed = shadowedModuleName(name);
     if (shadowed) {
-      setCreateError(`"${name}" is the name of a Python module ("import ${shadowed}" would stop working). Pick another name, e.g. "my_${shadowed}.py".`);
+      setCreateError(t('ui.file_shadows', { name, module: shadowed }));
       return;
     }
     // Close dialog immediately — spinner row stays until file appears in list
@@ -126,7 +126,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
     setCreateError('');
     setCreatingFile(true);
     setPendingFilename(name);
-    createFile.mutate({ data: { filename: name, content: '# Write your code here\n' } }, {
+    createFile.mutate({ data: { filename: name, content: `${t('ui.new_file')}\n` } }, {
       onSuccess: (file) => {
         setActiveFile(file.id);
         // creatingFile cleared by useEffect when openFiles updates
@@ -231,7 +231,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
                   ) : (
                     <FileCode className={`w-4 h-4 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
                   )}
-                  <span className="truncate text-sm">{displayName}</span>
+                  <span className="truncate text-sm" title={displayName}>{displayName}</span>
                   {isDirty && !isPrompt && <span className="w-2 h-2 rounded-full bg-accent shrink-0" />}
                 </div>
                 <Button
@@ -293,7 +293,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
         <div className="p-4 flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-sidebar-foreground/70">{t('sidebar.images')}</h2>
           <input ref={imageInputRef} type="file" accept=".jpg,.jpeg,.png,.gif,.webp" className="hidden" onChange={handleUploadImage} />
-          <Button variant="ghost" size="icon" className="w-6 h-6 hover:bg-sidebar-accent" onClick={() => imageInputRef.current?.click()} disabled={uploading} title="Upload image">
+          <Button variant="ghost" size="icon" className="w-6 h-6 hover:bg-sidebar-accent" onClick={() => imageInputRef.current?.click()} disabled={uploading} title={t('ui.upload_image')}>
             <Upload className="w-4 h-4" />
           </Button>
         </div>

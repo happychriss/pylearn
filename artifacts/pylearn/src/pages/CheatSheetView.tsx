@@ -2,6 +2,7 @@ import { useParams } from "wouter";
 import { useGetCheatSheet } from "@workspace/api-client-react";
 import ReactMarkdown from "react-markdown";
 import { Info } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 export default function CheatSheetView() {
   const { id } = useParams<{ id: string }>();
@@ -10,7 +11,7 @@ export default function CheatSheetView() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
-        <p className="text-muted-foreground">Loading…</p>
+        <p className="text-muted-foreground">{t('common.loading')}</p>
       </div>
     );
   }
@@ -18,7 +19,7 @@ export default function CheatSheetView() {
   if (isError || !sheet) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
-        <p className="text-destructive">Cheat sheet not found.</p>
+        <p className="text-destructive">{t('ui.sheet_missing')}</p>
       </div>
     );
   }

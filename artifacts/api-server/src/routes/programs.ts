@@ -12,7 +12,7 @@ router.get("/admin/programs", async (req, res): Promise<void> => {
   const programs = await db
     .select()
     .from(programTemplatesTable)
-    .orderBy(programTemplatesTable.createdAt);
+    .orderBy(programTemplatesTable.filename, programTemplatesTable.id);
   res.json(programs);
 });
 
