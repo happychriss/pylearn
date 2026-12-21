@@ -150,6 +150,8 @@ The provider call lives in `lib/ai-provider.ts`. OpenAI model: `gpt-5.4-mini` (`
 The current file is sent inside the last user message (not as an extra system message, which Anthropic and Gemini dropped).
 `pnpm --filter @workspace/api-server ai-eval` checks the real AI against 18 classroom scenarios (see `docs/test-scenarios.md`).
 
+**Daily privacy check:** before a student's first AI contact of the day, `StudentWorkspace` shows the full-screen `AiPrivacyCheck` (three rules plus an optional three-card quiz). It appears when the teacher switches from off to an AI mode, or when a workspace opens with an AI mode already set. It never appears while the mode is `off`. When due, it replaces the "AI mode changed" notice. `use-daily-ai-privacy-check.ts` stores the day per user in `localStorage`, so another browser shows it again.
+
 **Agent diff pipeline:**
 1. AI returns `---SUGGESTION---` JSON block with a `changes` array of `{old_text, new_text}` pairs
 2. Server runs `applyChanges()`: each `old_text` must match **exactly once** in the current file — missing or ambiguous = error shown in chat, no apply button

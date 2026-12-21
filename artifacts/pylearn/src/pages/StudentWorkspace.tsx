@@ -8,6 +8,7 @@ import { Sidebar } from '@/components/workspace/Sidebar';
 import { EditorPanel } from '@/components/workspace/EditorPanel';
 import { AiPanel } from '@/components/workspace/AiPanel';
 import { AiChatPanel } from '@/components/workspace/AiChatPanel';
+import { AiPrivacyCheck } from '@/components/workspace/AiPrivacyCheck';
 import { Terminal } from '@/components/workspace/Terminal';
 import { OutputPanel } from '@/components/workspace/OutputPanel';
 import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
@@ -19,6 +20,7 @@ import { usePtySession } from '@/hooks/use-pty-session';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { useThrottledCallback } from '@/hooks/use-throttled-callback';
 import { useDisplayEvents } from '@/hooks/use-display-events';
+import { isAiMode, useDailyAiPrivacyCheck } from '@/hooks/use-daily-ai-privacy-check';
 import { toast } from '@/hooks/use-toast';
 import { APP_VERSION } from '@/lib/version';
 import { useTranslation } from '@/lib/i18n';
@@ -75,6 +77,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const [teacherViewing, setTeacherViewing] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [pendingModeChange, setPendingModeChange] = useState<string | null>(null);
+  const privacyCheck = useDailyAiPrivacyCheck(user?.id);
   const [sessionTerminatedReason, setSessionTerminatedReason] = useState<string | null>(null);
   // showConsole only matters when isVisualMode — starts hidden so output is clean on first display event
   const [showConsole, setShowConsole] = useState(false);
@@ -314,6 +317,10 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const isAiEnabled = aiConfig?.mode !== 'off';
   const aiCredits = (profile as Record<string, unknown> | undefined)?.aiCredits as number | undefined;
   const showAiPanel = isAiEnabled && isAiChatOpen && fullscreenPanel === null;
+
+  // First AI contact of the day: the teacher just switched an AI mode on, or the student
+  // opens a workspace where one is already set. Pure Python lessons never show it.
+  const showPrivacyCheck = privacyCheck.isDue && isAiMode(pendingModeChange ?? aiConfig?.mode);
 
   // Visual mode: pylearn display events have arrived — show output renderer above terminal
   const isVisualMode = hasDisplayContent;
@@ -642,8 +649,15 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         )}
       </div>
 
+      {/* Daily privacy check: replaces the mode change notice below when both are due */}
+      {showPrivacyCheck && (
+        <AiPrivacyCheck
+          onDone={() => { privacyCheck.acknowledge(); setPendingModeChange(null); refetchAiConfig(); }}
+        />
+      )}
+
       {/* AI mode change notification overlay */}
-      {pendingModeChange && (() => {
+      {pendingModeChange && !showPrivacyCheck && (() => {
         const modeLabel =
           pendingModeChange === 'chat' ? t('workspace.mode_chat') :
           pendingModeChange === 'agent' ? t('workspace.mode_agent') :
