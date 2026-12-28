@@ -25,13 +25,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { jsonrepair } from "jsonrepair";
 import { db, aiConfigTable, pool } from "@workspace/db";
 import { getOpenAiClient } from "@workspace/integrations-openai-ai-server";
 import { buildSystemPrompt, buildConversation, MODE_RULES, SUGGESTION_INSTRUCTION, type PromptConfig } from "../src/lib/ai-prompt";
 import { streamFromProvider } from "../src/lib/ai-provider";
 import { PYLEARN_LIBRARY_REFERENCE } from "../src/lib/pylearn-ref";
 import { pylearnApi } from "../src/lib/pylearn-api";
+import { readSuggestionBlock } from "../src/lib/suggestion-block";
 import { parseDisplayChunk } from "../src/lib/display-protocol";
 import { SCENARIOS, type Scenario } from "./scenarios";
 
@@ -135,16 +135,10 @@ const EMIT_MIME: Record<string, string> = {
   html: "text/html",
 };
 
-/** The agent's change proposal (same markers as routes/ai.ts). */
+/** The agent's change proposal (read exactly as in routes/ai.ts). */
 function agentNewContent(answer: string): string | null {
-  const m = answer.match(/---SUGGESTION---([\s\S]*?)---END_SUGGESTION---/);
-  if (!m) return null;
-  try {
-    const payload = JSON.parse(jsonrepair(m[1].trim())) as { new_content?: string; newContent?: string };
-    return payload.new_content ?? payload.newContent ?? null;
-  } catch {
-    return null;
-  }
+  const payload = readSuggestionBlock(answer)?.payload as { new_content?: string; newContent?: string } | null | undefined;
+  return payload?.new_content ?? payload?.newContent ?? null;
 }
 
 function ruleCheck(s: Scenario, answer: string): string[] {
