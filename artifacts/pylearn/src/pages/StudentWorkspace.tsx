@@ -23,6 +23,7 @@ import { useDisplayEvents } from '@/hooks/use-display-events';
 import { isAiMode, useDailyAiPrivacyCheck } from '@/hooks/use-daily-ai-privacy-check';
 import { toast } from '@/hooks/use-toast';
 import { APP_VERSION } from '@/lib/version';
+import { Logo } from '@/components/Logo';
 import { useTranslation } from '@/lib/i18n';
 import type { Terminal as XTerm } from '@xterm/xterm';
 
@@ -441,6 +442,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
             </Button>
           )}
           <div className="flex items-center gap-2">
+            <Logo className="w-7 h-7 text-primary" />
             <div className="font-display font-bold text-lg text-primary tracking-tight">PyLearn</div>
             <span className="text-[10px] text-muted-foreground font-mono">{APP_VERSION}</span>
           </div>

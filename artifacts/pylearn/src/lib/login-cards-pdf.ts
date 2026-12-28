@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { t } from '@/lib/i18n';
+import { LOGO_PATHS } from '@/lib/logo';
 
 export interface LoginCard {
   displayName: string;
@@ -23,25 +24,10 @@ const INK = rgb(0.1, 0.12, 0.18);
 const MUTED = rgb(0.4, 0.43, 0.5);
 const LINE = rgb(0.65, 0.67, 0.72);
 const TEAL = rgb(0.12, 0.54, 0.58); // --primary in index.css
-const TINT = rgb(0.9, 0.96, 0.97);
 
-// A turtle, like the one the students draw with. Outlines only: saves ink and works in black and white.
-const TURTLE = {
-  shell: 'M6 18 A13 12 0 0 1 32 18 Z',
-  lines: [
-    'M13 18 L16 11 L22 11 L25 18 M16 11 L14 7.5 M22 11 L24 7.5',
-    'M32 17 Q36 18 36.5 14.5 A3.8 3.8 0 1 0 30.6 12.5',
-    'M9.5 18 V22 Q12 24 14.5 22 V18 M23.5 18 V22 Q26 24 28.5 22 V18',
-    'M6 18 L2.5 20',
-  ],
-  eye: { x: 35.2, y: 10.6 },
-};
-
-function drawTurtle(page: PDFPage, x: number, y: number) {
-  const stroke = { x, y, borderColor: TEAL, borderWidth: 1.3 };
-  page.drawSvgPath(TURTLE.shell, { ...stroke, color: TINT });
-  for (const path of TURTLE.lines) page.drawSvgPath(path, stroke);
-  page.drawCircle({ x: x + TURTLE.eye.x, y: y - TURTLE.eye.y, size: 0.9, color: INK });
+/** Draws the logo with its top left corner at x, y. */
+function drawLogo(page: PDFPage, x: number, y: number, scale: number) {
+  for (const path of LOGO_PATHS) page.drawSvgPath(path, { x, y, scale, color: TEAL });
 }
 
 /** SVG path of a rounded rectangle; pdf-lib has no built-in one. */
@@ -94,7 +80,7 @@ export async function createLoginCardsPdf(title: string, address: string, cards:
       });
 
       page.drawText('PyLearn', { x, y: top - 30, size: 16, font: bold, color: TEAL });
-      drawTurtle(page, left + CARD.width - 58, top - 12);
+      drawLogo(page, left + CARD.width - 54, top - 13, 1.5);
       drawFitted(page, address, bold, { x, y: top - 46, size: 11, maxWidth });
 
       label(t('admin.cards_name'), top - 65);

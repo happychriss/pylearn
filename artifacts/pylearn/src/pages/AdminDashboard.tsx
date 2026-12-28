@@ -16,9 +16,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
+import { Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
 import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
+import { Logo } from '@/components/Logo';
 import { AssignMenu } from '@/components/admin/AssignMenu';
 import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
 import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
@@ -461,7 +462,7 @@ export default function AdminDashboard() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
-              <BookOpen className="w-5 h-5" />
+              <Logo className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-display font-bold">{t('admin.title')}</h1>
             <span className="text-[10px] text-muted-foreground font-mono self-center">{APP_VERSION}</span>
