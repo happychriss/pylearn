@@ -29,6 +29,9 @@ import type {
   CreateHelpRequestBody,
   CreatePromptTemplateBody,
   CreateStudentBody,
+  CreateStudentGroup409,
+  CreateStudentGroupBody,
+  CreatedStudentGroupResponse,
   CreatedStudentResponse,
   DeleteCheatSheet200,
   DeletePromptTemplate200,
@@ -2259,6 +2262,92 @@ export const useDeleteStudentAccount = <
   TContext
 > => {
   return useMutation(getDeleteStudentAccountMutationOptions(options));
+};
+
+/**
+ * @summary Create a group of student accounts with generated fantasy names and PINs
+ */
+export const getCreateStudentGroupUrl = () => {
+  return `/api/admin/student-groups`;
+};
+
+export const createStudentGroup = async (
+  createStudentGroupBody: CreateStudentGroupBody,
+  options?: RequestInit,
+): Promise<CreatedStudentGroupResponse> => {
+  return customFetch<CreatedStudentGroupResponse>(getCreateStudentGroupUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createStudentGroupBody),
+  });
+};
+
+export const getCreateStudentGroupMutationOptions = <
+  TError = ErrorType<CreateStudentGroup409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    TError,
+    { data: BodyType<CreateStudentGroupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createStudentGroup>>,
+  TError,
+  { data: BodyType<CreateStudentGroupBody> },
+  TContext
+> => {
+  const mutationKey = ["createStudentGroup"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    { data: BodyType<CreateStudentGroupBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createStudentGroup(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateStudentGroupMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createStudentGroup>>
+>;
+export type CreateStudentGroupMutationBody = BodyType<CreateStudentGroupBody>;
+export type CreateStudentGroupMutationError = ErrorType<CreateStudentGroup409>;
+
+/**
+ * @summary Create a group of student accounts with generated fantasy names and PINs
+ */
+export const useCreateStudentGroup = <
+  TError = ErrorType<CreateStudentGroup409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    TError,
+    { data: BodyType<CreateStudentGroupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createStudentGroup>>,
+  TError,
+  { data: BodyType<CreateStudentGroupBody> },
+  TContext
+> => {
+  return useMutation(getCreateStudentGroupMutationOptions(options));
 };
 
 /**

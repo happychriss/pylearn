@@ -1,0 +1,26 @@
+import type { StudentAccountInfo } from '@workspace/api-client-react';
+
+export interface StudentGroup {
+  /** null: accounts that were created one by one */
+  name: string | null;
+  accounts: StudentAccountInfo[];
+}
+
+/** Accounts by group, sorted by name; accounts without a group come last. */
+export function groupAccounts(accounts: StudentAccountInfo[]): StudentGroup[] {
+  const groups = new Map<string | null, StudentAccountInfo[]>();
+  for (const account of accounts) {
+    const name = account.groupName ?? null;
+    groups.set(name, [...(groups.get(name) ?? []), account]);
+  }
+  return [...groups]
+    .map(([name, members]) => ({
+      name,
+      accounts: members.sort((a, b) => a.displayName.localeCompare(b.displayName, 'de')),
+    }))
+    .sort((a, b) => {
+      if (a.name === null) return 1;
+      if (b.name === null) return -1;
+      return a.name.localeCompare(b.name, 'de', { numeric: true });
+    });
+}

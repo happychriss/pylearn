@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { PYLEARN_LIBRARY_REFERENCE } from "../lib/pylearn-ref";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
@@ -19,12 +19,14 @@ import {
   UpdateAiConfigBody,
   UpdateAiConfigResponse,
   CreateStudentAccountBody,
+  CreateStudentGroupBody,
   ListStudentAccountsResponse,
   ToggleStudentPauseBody,
 } from "@workspace/api-zod";
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
 import { requireAdmin } from "../middlewares/requireAdmin";
+import { generateFantasyNames } from "../lib/fantasy-names";
 
 const router: IRouter = Router();
 
@@ -127,6 +129,59 @@ router.post("/admin/students", async (req, res): Promise<void> => {
   });
 });
 
+router.post("/admin/student-groups", async (req, res): Promise<void> => {
+  if (!(await requireAdmin(req, res))) return;
+
+  const parsed = CreateStudentGroupBody.safeParse(req.body);
+  const groupName = parsed.success ? parsed.data.name.trim() : "";
+  // The generated schema does not check that the count is a whole number.
+  if (!parsed.success || !groupName || !Number.isInteger(parsed.data.count)) {
+    res.status(400).json({ error: parsed.success ? "name and a whole number are required" : parsed.error.message });
+    return;
+  }
+
+  // Hash before the transaction: it is slow and must not hold the lock.
+  // One at a time, so running programs are not starved of CPU.
+  const credentials: { id: string; pin: string; pinHash: string }[] = [];
+  for (let i = 0; i < parsed.data.count; i++) {
+    const pin = generatePin();
+    credentials.push({ id: crypto.randomUUID(), pin, pinHash: await bcrypt.hash(pin, 10) });
+  }
+
+  const created = await db.transaction(async (tx) => {
+    // Overlapping requests (double click, two tabs) must not create the group twice.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('student-groups'))`);
+    const existing = await tx
+      .select({ displayName: studentAccountsTable.displayName, groupName: studentAccountsTable.groupName })
+      .from(studentAccountsTable);
+    if (existing.some((a) => a.groupName?.toLowerCase() === groupName.toLowerCase())) return null;
+
+    const names = generateFantasyNames(parsed.data.count, existing.map((a) => a.displayName));
+    const accounts = credentials.map((c, i) => ({ ...c, displayName: names[i] }));
+
+    await tx.insert(usersTable).values(
+      accounts.map((a) => ({ id: a.id, firstName: a.displayName, role: "student" })),
+    );
+    const rows = await tx.insert(studentAccountsTable).values(
+      accounts.map((a) => ({
+        id: a.id,
+        displayName: a.displayName,
+        groupName,
+        pinHash: a.pinHash,
+        pinPlain: a.pin,
+        createdByAdminId: req.user!.id,
+      })),
+    ).returning();
+    return rows.map((r) => ({ id: r.id, displayName: r.displayName, pin: r.pinPlain, createdAt: r.createdAt }));
+  });
+
+  if (!created) {
+    res.status(409).json({ error: "A group with this name already exists" });
+    return;
+  }
+  res.status(201).json({ name: groupName, students: created });
+});
+
 router.get("/admin/students", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
@@ -142,6 +197,7 @@ router.get("/admin/students", async (req, res): Promise<void> => {
   const result = accounts.map((a) => ({
     id: a.id,
     displayName: a.displayName,
+    groupName: a.groupName,
     pin: a.pinPlain,
     isPaused: a.isPaused,
     aiCredits: a.aiCredits,

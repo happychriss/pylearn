@@ -19,6 +19,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, ChevronDown, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
 import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
+import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
+import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
+import { groupAccounts } from '@/lib/student-groups';
 import { toast } from '@/hooks/use-toast';
 
 interface ProgramTemplate {
@@ -188,6 +191,7 @@ export default function AdminDashboard() {
   const [formData, setFormData] = useState<AiConfigForm | null>(null);
   const [newStudentName, setNewStudentName] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showGroupForm, setShowGroupForm] = useState(false);
   const [createdPin, setCreatedPin] = useState<{ name: string; pin: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [copiedPin, setCopiedPin] = useState<string | null>(null);
@@ -633,11 +637,20 @@ export default function AdminDashboard() {
                   <CardTitle className="flex items-center gap-2"><UserPlus className="w-5 h-5"/> {t('admin.students_title')}</CardTitle>
                   <CardDescription>{t('admin.students_desc')}</CardDescription>
                 </div>
-                <Button onClick={() => { setShowCreateForm(true); setCreatedPin(null); }}>
-                  <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_btn')}
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => { setShowCreateForm(true); setShowGroupForm(false); setCreatedPin(null); }}>
+                    <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_btn')}
+                  </Button>
+                  <Button onClick={() => { setShowGroupForm(true); setShowCreateForm(false); setCreatedPin(null); }}>
+                    <Users className="w-4 h-4 mr-2" /> {t('admin.group_create_btn')}
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
+                {showGroupForm && (
+                  <CreateGroupForm onClose={() => setShowGroupForm(false)} onCreated={() => { setShowGroupForm(false); refetchAccounts(); }} />
+                )}
+
                 {showCreateForm && (
                   <div className="mb-6 p-4 rounded-xl border-2 border-primary/20 bg-primary/5">
                     <h3 className="font-semibold mb-3">{t('admin.students_new_section')}</h3>
@@ -676,7 +689,15 @@ export default function AdminDashboard() {
                 )}
 
                 <div className="space-y-3">
-                  {studentAccounts?.map(account => (
+                  {groupAccounts(studentAccounts ?? []).map(group => (
+                  <section key={group.name ?? ''} className="space-y-3 pb-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-semibold">
+                      {group.name ?? t('admin.group_none')} <span className="text-sm font-normal text-muted-foreground">({group.accounts.length})</span>
+                    </h3>
+                    <LoginCardsButton group={group} />
+                  </div>
+                  {group.accounts.map(account => (
                     <div key={account.id} className="flex items-center justify-between p-4 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">
                       <div className="flex items-center gap-4">
                         <div className="flex items-center gap-3">
@@ -775,13 +796,15 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                   ))}
-                  {(!studentAccounts || studentAccounts.length === 0) && !showCreateForm && (
+                  </section>
+                  ))}
+                  {(!studentAccounts || studentAccounts.length === 0) && !showCreateForm && !showGroupForm && (
                     <div className="p-12 text-center text-muted-foreground">
                       <UserPlus className="w-12 h-12 mx-auto mb-4 opacity-30" />
                       <p className="text-lg font-medium mb-2">{t('admin.students_empty')}</p>
                       <p className="text-sm mb-4">{t('admin.students_empty_desc')}</p>
-                      <Button onClick={() => setShowCreateForm(true)}>
-                        <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_first')}
+                      <Button onClick={() => setShowGroupForm(true)}>
+                        <Users className="w-4 h-4 mr-2" /> {t('admin.group_create_btn')}
                       </Button>
                     </div>
                   )}

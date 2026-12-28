@@ -501,6 +501,34 @@ paths:
                     type: boolean
                 required:
                   - success
+  /admin/student-groups:
+    post:
+      tags: [admin]
+      operationId: createStudentGroup
+      summary: Create a group of student accounts with generated fantasy names and PINs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentGroupBody'
+      responses:
+        '201':
+          description: Group created, with one name and PIN per account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedStudentGroupResponse'
+        '409':
+          description: A group with this name already exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
   /admin/class-roster:
     get:
       tags: [admin]
@@ -1096,6 +1124,28 @@ components:
         createdAt:
           type: string
           format: date-time
+    CreateStudentGroupBody:
+      type: object
+      required: [name, count]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        count:
+          type: integer
+          minimum: 1
+          maximum: 40
+    CreatedStudentGroupResponse:
+      type: object
+      required: [name, students]
+      properties:
+        name:
+          type: string
+        students:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreatedStudentResponse'
     StudentAccountInfo:
       type: object
       required: [id, displayName, pin, isPaused, aiCredits, createdAt, isOnline, hasHelpRequest]
@@ -1104,6 +1154,8 @@ components:
           type: string
         displayName:
           type: string
+        groupName:
+          type: [string, 'null']
         pin:
           type: string
         isPaused:

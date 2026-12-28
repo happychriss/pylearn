@@ -191,6 +191,16 @@ A zero-dependency, lightweight i18n layer — no external library.
 
 ---
 
+## Student Groups & Login Cards
+
+`POST /api/admin/student-groups` (`name`, `count` 1–40) creates all accounts of a group in one transaction, with generated fantasy names (`lib/fantasy-names.ts`: one word, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
+
+A group is only the nullable column `student_accounts.group_name`; there is no group table. Accounts created one by one have `null` and appear under "Without a group".
+
+The PDF is built in the browser (`pylearn/src/lib/login-cards-pdf.ts`, `pdf-lib`, loaded on demand): 15 cards per A4 page with address, name and PIN, then the teacher's list with an empty column for the real name. **Real names are written on paper only and never stored.** The address on the cards is the host the teacher has open, so print them from the production site.
+
+---
+
 ## Program Templates & Assignment
 
 Teachers manage reusable starter programs in the admin **Programs** menu. These are rows in `programTemplatesTable` (`lib/db/src/schema/programs.ts`), CRUD'd via `routes/programs.ts` (`GET/POST/PUT/DELETE /api/admin/programs`).

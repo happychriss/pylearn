@@ -249,9 +249,29 @@ export interface CreatedStudentResponse {
   createdAt: string;
 }
 
+export interface CreateStudentGroupBody {
+  /**
+   * @minLength 1
+   * @maxLength 60
+   */
+  name: string;
+  /**
+   * @minimum 1
+   * @maximum 40
+   */
+  count: number;
+}
+
+export interface CreatedStudentGroupResponse {
+  name: string;
+  students: CreatedStudentResponse[];
+}
+
 export interface StudentAccountInfo {
   id: string;
   displayName: string;
+  /** @nullable */
+  groupName?: string | null;
   pin: string;
   isPaused: boolean;
   aiCredits: number;
@@ -368,6 +388,10 @@ export type RejectSuggestion200 = {
 
 export type DeleteStudentAccount200 = {
   success: boolean;
+};
+
+export type CreateStudentGroup409 = {
+  error: string;
 };
 
 export type DeletePromptTemplate200 = {

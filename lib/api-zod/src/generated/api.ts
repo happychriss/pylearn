@@ -313,6 +313,7 @@ export const StudentLoginResponse = zod.object({
 export const ListStudentAccountsResponseItem = zod.object({
   id: zod.string(),
   displayName: zod.string(),
+  groupName: zod.string().nullish(),
   pin: zod.string(),
   isPaused: zod.boolean(),
   aiCredits: zod.number(),
@@ -346,6 +347,7 @@ export const ToggleStudentPauseBody = zod.object({
 export const ToggleStudentPauseResponse = zod.object({
   id: zod.string(),
   displayName: zod.string(),
+  groupName: zod.string().nullish(),
   pin: zod.string(),
   isPaused: zod.boolean(),
   aiCredits: zod.number(),
@@ -363,6 +365,18 @@ export const DeleteStudentAccountParams = zod.object({
 
 export const DeleteStudentAccountResponse = zod.object({
   success: zod.boolean(),
+});
+
+/**
+ * @summary Create a group of student accounts with generated fantasy names and PINs
+ */
+export const createStudentGroupBodyNameMax = 60;
+
+export const createStudentGroupBodyCountMax = 40;
+
+export const CreateStudentGroupBody = zod.object({
+  name: zod.string().min(1).max(createStudentGroupBodyNameMax),
+  count: zod.number().min(1).max(createStudentGroupBodyCountMax),
 });
 
 /**
