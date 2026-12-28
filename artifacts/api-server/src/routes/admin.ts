@@ -26,7 +26,7 @@ import {
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
 import { requireAdmin } from "../middlewares/requireAdmin";
-import { generateFantasyNames } from "../lib/fantasy-names";
+import { generateLoginNames } from "../lib/login-names";
 
 const router: IRouter = Router();
 
@@ -156,7 +156,7 @@ router.post("/admin/student-groups", async (req, res): Promise<void> => {
       .from(studentAccountsTable);
     if (existing.some((a) => a.groupName?.toLowerCase() === groupName.toLowerCase())) return null;
 
-    const names = generateFantasyNames(parsed.data.count, existing.map((a) => a.displayName));
+    const names = generateLoginNames(parsed.data.count, existing.map((a) => a.displayName));
     const accounts = credentials.map((c, i) => ({ ...c, displayName: names[i] }));
 
     await tx.insert(usersTable).values(

@@ -199,6 +199,9 @@ export default function Landing() {
 
               <div className="space-y-3">
                 <Input
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder={t('landing.student_name_placeholder')}
                   value={studentName}
                   onChange={e => setStudentName(e.target.value)}

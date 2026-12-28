@@ -193,7 +193,7 @@ A zero-dependency, lightweight i18n layer — no external library.
 
 ## Student Groups & Login Cards
 
-`POST /api/admin/student-groups` (`name`, `count` 1–40) creates all accounts of a group in one transaction, with generated fantasy names (`lib/fantasy-names.ts`: one word, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
+`POST /api/admin/student-groups` (`name`, `count` 1–40) creates all accounts of a group in one transaction, with generated login names (`lib/login-names.ts`: simple lowercase German nouns, one syllable first, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
 
 A group is only the nullable column `student_accounts.group_name`; there is no group table. Accounts created one by one have `null` and appear under "Without a group".
 
@@ -209,13 +209,13 @@ Teachers manage reusable starter programs in the admin **Programs** menu. These 
 
 - Editing a template later in the Programs library does **not** change any already-assigned student file.
 - A student editing their copy does **not** affect the template or any other student's copy.
-- Re-assigning the same template inserts **another** file row (it does not update an existing one — a student can end up with a duplicate-named file).
+- Re-assigning a program is safe: a student who already has a file with that name is skipped (`assignFileOnce`), so their edits are never overwritten and no duplicate appears.
 
 This is intentional/confirmed behaviour (verified 2026-06-13), not an oversight. A "live template" model (resolve content by template id at read-time, copy-on-write on edit) would be a larger change — not currently implemented.
 
 **Two ways content reaches a student:**
 
-1. **Explicit assign** — `POST /api/admin/programs/:id/assign` (teacher clicks "Assign" in `AdminDashboard.tsx` → `handleAssignProgram`). Inserts a `filesTable` row with the template's `filename` + `content`.
+1. **Explicit assign** — `POST /api/admin/programs/:id/assign`, one request per student. In `AdminDashboard.tsx` the teacher picks the whole class, a group (`handleAssignMany`) or one student (`handleAssignProgram`). A student who already has a file with that name keeps their own version. Inserts a `filesTable` row with the template's `filename` + `content`.
 2. **Default program on first login** — handled in `routes/auth.ts`:
    - On **teacher/admin login** (`upsertUser`, the shared chokepoint for local + Google OAuth + mobile auth), `ensureDefaultProgram()` seeds `hello_world.py` only if the Programs library is **empty**. A library with its own programs is left alone.
    - On a **student's first login** (`/auth/student-login`, when the student has zero files), `findStarterProgram()` picks their first file: `hello_world.py` if the library has it, otherwise the first program by filename (so `01_...py` in a numbered course).

@@ -368,7 +368,7 @@ export const DeleteStudentAccountResponse = zod.object({
 });
 
 /**
- * @summary Create a group of student accounts with generated fantasy names and PINs
+ * @summary Create a group of student accounts with generated login names and PINs
  */
 export const createStudentGroupBodyNameMax = 60;
 

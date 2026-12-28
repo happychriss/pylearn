@@ -2265,7 +2265,7 @@ export const useDeleteStudentAccount = <
 };
 
 /**
- * @summary Create a group of student accounts with generated fantasy names and PINs
+ * @summary Create a group of student accounts with generated login names and PINs
  */
 export const getCreateStudentGroupUrl = () => {
   return `/api/admin/student-groups`;
@@ -2328,7 +2328,7 @@ export type CreateStudentGroupMutationBody = BodyType<CreateStudentGroupBody>;
 export type CreateStudentGroupMutationError = ErrorType<CreateStudentGroup409>;
 
 /**
- * @summary Create a group of student accounts with generated fantasy names and PINs
+ * @summary Create a group of student accounts with generated login names and PINs
  */
 export const useCreateStudentGroup = <
   TError = ErrorType<CreateStudentGroup409>,

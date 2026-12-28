@@ -4,7 +4,7 @@ import { useAuth } from '@workspace/auth-web';
 import { useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
-import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey } from '@workspace/api-client-react';
+import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey, type StudentAccountInfo } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -345,13 +345,13 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAssignAll = async (programId: number) => {
-    if (!studentAccounts || studentAccounts.length === 0) return;
+  const handleAssignMany = async (programId: number, accounts: StudentAccountInfo[]) => {
+    if (accounts.length === 0) return;
     setAssigningAll(programId);
     try {
       // Check every response: on classroom WiFi some requests can fail, and the
       // teacher must know which students did not get the program.
-      const results = await Promise.all(studentAccounts.map(async account => {
+      const results = await Promise.all(accounts.map(async account => {
         try {
           const res = await fetch(`/api/admin/programs/${programId}/assign`, {
             method: 'POST',
@@ -922,21 +922,33 @@ export default function AdminDashboard() {
                               className="text-primary border-primary/30 hover:bg-primary/10"
                               onClick={() => setAssigningProgram(assigningProgram === program.id ? null : program.id)}
                             >
-                              {t('admin.programs_assign')} <ChevronDown className="w-3 h-3 ml-1" />
+                              {t('ui.assign_menu')} <ChevronDown className="w-3 h-3 ml-1" />
                             </Button>
                             {assigningProgram === program.id && (
-                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[180px] overflow-hidden">
+                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[240px] max-h-80 overflow-y-auto">
                                 {studentAccounts && studentAccounts.length > 0 ? (
                                   <>
                                     <button
                                       className="w-full text-left px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/10 transition-colors flex items-center gap-2 border-b border-border"
                                       disabled={assigningAll === program.id}
-                                      onClick={() => handleAssignAll(program.id)}
+                                      onClick={() => handleAssignMany(program.id, studentAccounts)}
                                     >
                                       <Users className="w-4 h-4" />
                                       {assigningAll === program.id ? t('ui.assigning') : t('ui.all_students', { count: studentAccounts.length })}
                                     </button>
-                                    {studentAccounts.map(account => (
+                                    {groupAccounts(studentAccounts).filter(group => group.name !== null).map(group => (
+                                      <button
+                                        key={group.name}
+                                        className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-muted/50 transition-colors flex items-center gap-2 border-b border-border"
+                                        disabled={assigningAll === program.id}
+                                        onClick={() => handleAssignMany(program.id, group.accounts)}
+                                      >
+                                        <Users className="w-4 h-4 shrink-0" />
+                                        {t('ui.assign_group', { name: group.name ?? '', count: group.accounts.length })}
+                                      </button>
+                                    ))}
+                                    <p className="px-4 pt-3 pb-1 text-xs text-muted-foreground">{t('ui.assign_single')}</p>
+                                    {groupAccounts(studentAccounts).flatMap(group => group.accounts).map(account => (
                                       <button
                                         key={account.id}
                                         className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"

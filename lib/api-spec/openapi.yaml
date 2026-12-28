@@ -505,7 +505,7 @@ paths:
     post:
       tags: [admin]
       operationId: createStudentGroup
-      summary: Create a group of student accounts with generated fantasy names and PINs
+      summary: Create a group of student accounts with generated login names and PINs
       requestBody:
         required: true
         content:

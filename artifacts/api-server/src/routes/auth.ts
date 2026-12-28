@@ -339,7 +339,9 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     return;
   }
 
-  const { displayName, pin } = parsed.data;
+  // Children may type a capital letter or a trailing space; neither should matter.
+  const { pin } = parsed.data;
+  const displayName = parsed.data.displayName.trim();
 
   const clientIp = req.ip || req.socket.remoteAddress || "unknown";
   const rateLimitKey = `${clientIp}:${displayName.toLowerCase()}`;
