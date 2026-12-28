@@ -2,6 +2,7 @@ import React from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import '@/lib/monaco-setup';
 import { useWorkspaceStore } from '@/store/workspace';
+import { t } from '@/lib/i18n';
 import type { editor as MonacoEditor } from 'monaco-editor';
 
 interface EditorPanelProps {
@@ -19,7 +20,7 @@ export function EditorPanel({ readOnly = false, onContentChange, onEditorMount }
   if (!activeFileId) {
     return (
       <div className="h-full flex items-center justify-center bg-background text-muted-foreground">
-        Select a file from the sidebar to start coding.
+        {t('ui.pick_file')}
       </div>
     );
   }
