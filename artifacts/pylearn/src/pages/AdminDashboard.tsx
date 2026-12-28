@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { APP_VERSION } from '@/lib/version';
 import { useAuth } from '@workspace/auth-web';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
 import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey } from '@workspace/api-client-react';
@@ -500,15 +500,22 @@ export default function AdminDashboard() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Tabs defaultValue="overview" className="w-full">
-          <TabsList className="grid w-full grid-cols-7 mb-8">
+          <div className="flex items-center gap-3 mb-8">
+          <TabsList className="grid flex-1 grid-cols-6">
             <TabsTrigger value="overview">{t('admin.tab_overview')}</TabsTrigger>
             <TabsTrigger value="students">{t('admin.tab_students')}</TabsTrigger>
             <TabsTrigger value="programs">{t('admin.tab_programs')}</TabsTrigger>
             <TabsTrigger value="prompts">{t('admin.tab_prompts')}</TabsTrigger>
             <TabsTrigger value="cheatsheets">{t('admin.tab_cheatsheets')}</TabsTrigger>
             <TabsTrigger value="settings">{t('admin.tab_settings')}</TabsTrigger>
-            <TabsTrigger value="my-workspace">{t('admin.tab_my_workspace')}</TabsTrigger>
           </TabsList>
+          {/* Opens another page, so it is a link and not a tab. Highlighted: used every day. */}
+          <Button asChild title={t('admin.teacher_workspace_hint')}>
+            <Link href="/admin/demo-workspace">
+              <FileCode className="w-4 h-4" /> {t('admin.teacher_workspace')}
+            </Link>
+          </Button>
+          </div>
 
           <TabsContent value="overview">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -1025,22 +1032,6 @@ export default function AdminDashboard() {
 
           <TabsContent value="cheatsheets">
             <CheatSheetsTab />
-          </TabsContent>
-
-          <TabsContent value="my-workspace">
-            <Card className="shadow-md max-w-xl">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FileCode className="w-5 h-5" /> {t('admin.demo_title')}
-                </CardTitle>
-                <CardDescription>{t('admin.demo_desc')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button onClick={() => setLocation('/admin/demo-workspace')}>
-                  <FileCode className="w-4 h-4 mr-2" /> {t('admin.demo_launch_btn')}
-                </Button>
-              </CardContent>
-            </Card>
           </TabsContent>
 
           <TabsContent value="settings">

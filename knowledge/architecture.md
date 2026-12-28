@@ -69,16 +69,15 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 
 ---
 
-## Teacher Demo Workspace
+## Teacher Workspace
 
-The admin panel has a **"My Workspace"** tab (7th tab) that gives the teacher a full student coding experience for demos.
+The highlighted **"Teacher Workspace"** button at the end of the admin menu bar opens a full student coding experience for the teacher. It is a link to another page, not a tab.
 
 **Flow:**
-1. Teacher clicks "Open Demo Workspace" in the My Workspace tab
-2. Browser calls `POST /api/admin/demo-workspace/setup` (admin session) — idempotent: creates the `teacher-demo` student account once, then issues a fresh `sid_student` session cookie on every call
-3. Frontend navigates to `/admin/demo-workspace` → `TeacherDemoWorkspace` page
-4. After setup completes, renders `StudentWorkspace` with `isTeacherDemo=true` — full student UI, identical to what kids see
-5. "← Dashboard" button in the header navigates back to `/admin`
+1. The button navigates to `/admin/demo-workspace` → `TeacherDemoWorkspace` page
+2. The page calls `POST /api/admin/demo-workspace/setup` (admin session) — idempotent: creates the `teacher-demo` student account once, then issues a fresh `sid_student` session cookie on every call
+3. After setup completes, renders `StudentWorkspace` with `isTeacherDemo=true` — full student UI, identical to what kids see
+4. "← Dashboard" button in the header navigates back to `/admin`
 
 **The `teacher-demo` account:**
 - Fixed id: `teacher-demo`, display name: `Teacher`, role: `student`
@@ -86,7 +85,9 @@ The admin panel has a **"My Workspace"** tab (7th tab) that gives the teacher a 
 - Appears in the Students tab, but not in the assign menu (it gets the library by itself)
 - Starter file: `demo.py`, only if the library is empty
 
-**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, to show, library; "to show" means `teacher_only` library programs and files with a `zeigen_`/`show_` prefix that are not in the library) has a search field for file names (all typed words must occur; case, umlauts and `_` do not matter) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
+**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, to show, library; "to show" means `teacher_only` library programs and files with a `zeigen_`/`show_` prefix that are not in the library), has a search field for file names (all typed words must occur; case, umlauts and `_` do not matter) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
+
+**Hiding the file list:** a header button removes the sidebar (files, prompts, images) while the teacher shares the screen. The setting and the last open file are kept in `localStorage`, so a reload neither shows the list nor opens another program. Students do not have the button.
 
 **Session type switching:** `TeacherDemoWorkspace` calls `setSessionType('admin')` for the setup fetch, then `StudentWorkspace` calls `setSessionType('student')` — all subsequent API calls use the `sid_student` cookie and operate as the `teacher-demo` user. `setSessionType` now also notifies the WebSocket layer (`onSessionTypeChange`), which drops and reopens the socket so it **re-authenticates as the new identity** (the socket previously stayed authenticated as the original `admin` connection). The drop is deferred to a macrotask so it never runs during React render.
 
