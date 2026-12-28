@@ -208,6 +208,7 @@ export default function Landing() {
                   className="text-center"
                   onKeyDown={e => e.key === 'Enter' && handleStudentLogin()}
                 />
+                <p className="text-sm font-medium text-center text-muted-foreground">{t('landing.student_pin_label')}</p>
                 <PinInput
                   value={pin}
                   onChange={setPin}

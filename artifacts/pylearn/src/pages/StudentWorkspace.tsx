@@ -124,9 +124,11 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   // the next refetch lists it.
   const initialFileOpened = useRef(false);
   useEffect(() => {
-    if (initialFileOpened.current || !files?.length) return;
+    // Assigned prompts are stored as files too, but they belong to the chat, not the editor.
+    const programs = files?.filter(f => !f.filename.endsWith('.prompt'));
+    if (initialFileOpened.current || !programs?.length) return;
     initialFileOpened.current = true;
-    if (!files.some(f => f.id === activeFileId)) setActiveFile(files[0].id);
+    if (!programs.some(f => f.id === activeFileId)) setActiveFile(programs[0].id);
   }, [files, activeFileId, setActiveFile]);
 
   useEffect(() => {

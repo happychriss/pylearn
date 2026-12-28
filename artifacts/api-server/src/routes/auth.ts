@@ -413,7 +413,8 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     .from(filesTable)
     .where(eq(filesTable.userId, user.id));
 
-  if (existingFiles.length === 0) {
+  // Prompts assigned before the first login do not count: the editor would stay empty.
+  if (existingFiles.every((f) => f.filename.endsWith(".prompt"))) {
     // Never a blank editor: fall back to the built-in content if the library is empty.
     const starter = await findStarterProgram();
 

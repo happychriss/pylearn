@@ -197,7 +197,9 @@ A zero-dependency, lightweight i18n layer — no external library.
 
 A group is only the nullable column `student_accounts.group_name`; there is no group table. Accounts created one by one have `null` and appear under "Without a group".
 
-The PDF is built in the browser (`pylearn/src/lib/login-cards-pdf.ts`, `pdf-lib`, loaded on demand): 15 cards per A4 page with address, name and PIN, then the teacher's list with an empty column for the real name. **Real names are written on paper only and never stored.** The address on the cards is the host the teacher has open, so print them from the production site.
+The PDF is built in the browser (`pylearn/src/lib/login-cards-pdf.ts`, `pdf-lib`, loaded on demand): 15 cards per A4 page with address, name and PIN, then the teacher's list with an empty column for the real name. **Real names are written on paper only and never stored.** The address on the cards is the host the teacher has open (`window.location.host`), so print them from the production site. The German UI and the cards call the PIN "Geheimcode".
+
+Programs and prompts are assigned through the same `components/admin/AssignMenu.tsx`: whole class, one group or one student. Prompts are stored as `.prompt` files; they never open in the editor and do not count as a student's first program.
 
 ---
 
@@ -215,7 +217,7 @@ This is intentional/confirmed behaviour (verified 2026-06-13), not an oversight.
 
 **Two ways content reaches a student:**
 
-1. **Explicit assign** — `POST /api/admin/programs/:id/assign`, one request per student. In `AdminDashboard.tsx` the teacher picks the whole class, a group (`handleAssignMany`) or one student (`handleAssignProgram`). A student who already has a file with that name keeps their own version. Inserts a `filesTable` row with the template's `filename` + `content`.
+1. **Explicit assign** — `POST /api/admin/programs/:id/assign`, one request per student. In `AssignMenu.tsx` the teacher picks the whole class, a group or one student. A student who already has a file with that name keeps their own version. Inserts a `filesTable` row with the template's `filename` + `content`.
 2. **Default program on first login** — handled in `routes/auth.ts`:
    - On **teacher/admin login** (`upsertUser`, the shared chokepoint for local + Google OAuth + mobile auth), `ensureDefaultProgram()` seeds `hello_world.py` only if the Programs library is **empty**. A library with its own programs is left alone.
    - On a **student's first login** (`/auth/student-login`, when the student has zero files), `findStarterProgram()` picks their first file: `hello_world.py` if the library has it, otherwise the first program by filename (so `01_...py` in a numbered course).

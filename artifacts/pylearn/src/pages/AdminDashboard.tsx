@@ -4,7 +4,7 @@ import { useAuth } from '@workspace/auth-web';
 import { useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
-import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey, type StudentAccountInfo } from '@workspace/api-client-react';
+import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -16,9 +16,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, ChevronDown, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
+import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
 import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
+import { AssignMenu } from '@/components/admin/AssignMenu';
 import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
 import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
 import { groupAccounts } from '@/lib/student-groups';
@@ -199,14 +200,12 @@ export default function AdminDashboard() {
   const [programs, setPrograms] = useState<ProgramTemplate[]>([]);
   const [programsLoading, setProgramsLoading] = useState(false);
   const [deleteProgramConfirm, setDeleteProgramConfirm] = useState<number | null>(null);
-  const [assigningProgram, setAssigningProgram] = useState<number | null>(null);
   const [newProgramOpen, setNewProgramOpen] = useState(false);
   const [newProgramFilename, setNewProgramFilename] = useState('');
   const [newProgramContent, setNewProgramContent] = useState('');
   const [savingProgram, setSavingProgram] = useState(false);
   const [editingProgram, setEditingProgram] = useState<ProgramTemplate | null>(null);
   const [editProgramContent, setEditProgramContent] = useState('');
-  const [assigningAll, setAssigningAll] = useState<number | null>(null);
   const [libraryRef, setLibraryRef] = useState<string | null>(null);
   const [libraryRefOpen, setLibraryRefOpen] = useState(false);
 
@@ -214,7 +213,6 @@ export default function AdminDashboard() {
   const [prompts, setPrompts] = useState<PromptTemplate[]>([]);
   const [promptsLoading, setPromptsLoading] = useState(false);
   const [deletePromptConfirm, setDeletePromptConfirm] = useState<number | null>(null);
-  const [assigningPrompt, setAssigningPrompt] = useState<number | null>(null);
   const [newPromptOpen, setNewPromptOpen] = useState(false);
   const [newPromptTitle, setNewPromptTitle] = useState('');
   const [newPromptContent, setNewPromptContent] = useState('');
@@ -345,71 +343,12 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAssignMany = async (programId: number, accounts: StudentAccountInfo[]) => {
-    if (accounts.length === 0) return;
-    setAssigningAll(programId);
-    try {
-      // Check every response: on classroom WiFi some requests can fail, and the
-      // teacher must know which students did not get the program.
-      const results = await Promise.all(accounts.map(async account => {
-        try {
-          const res = await fetch(`/api/admin/programs/${programId}/assign`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ studentId: account.id }),
-          });
-          if (!res.ok) return { account, status: 'failed' as const };
-          const body = await res.json().catch(() => ({}));
-          return { account, status: body?.alreadyAssigned ? 'skipped' as const : 'sent' as const };
-        } catch {
-          return { account, status: 'failed' as const };
-        }
-      }));
-      const sent = results.filter(r => r.status === 'sent').length;
-      const skipped = results.filter(r => r.status === 'skipped').length;
-      const failed = results.filter(r => r.status === 'failed');
-      setAssigningProgram(null);
-      const parts = [t(sent === 1 ? 'ui.sent_to_one' : 'ui.sent_to_other', { count: sent })];
-      if (skipped) parts.push(t('ui.already_had', { count: skipped }));
-      if (failed.length) {
-        toast({
-          title: t('ui.some_failed'),
-          description: t('ui.some_failed_desc', { sent: parts.join(', '), names: failed.map(f => f.account.displayName).join(', ') }),
-          variant: 'destructive',
-        });
-      } else {
-        toast({ title: t('ui.assigned'), description: parts.join(', ') });
-      }
-    } finally {
-      setAssigningAll(null);
-    }
-  };
-
   const handleDeleteProgram = async (id: number) => {
     const res = await fetch(`/api/admin/programs/${id}`, { method: 'DELETE', credentials: 'include' });
     if (res.ok) {
       setDeleteProgramConfirm(null);
       setPrograms(prev => prev.filter(p => p.id !== id));
       toast({ title: t('ui.deleted'), description: t('ui.program_removed') });
-    }
-  };
-
-  const handleAssignProgram = async (programId: number, studentId: string, studentName: string) => {
-    const res = await fetch(`/api/admin/programs/${programId}/assign`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId }),
-    });
-    if (res.ok) {
-      setAssigningProgram(null);
-      const body = await res.json().catch(() => ({}));
-      toast(body?.alreadyAssigned
-        ? { title: t('ui.already_there'), description: t('ui.program_exists', { name: studentName }) }
-        : { title: t('ui.assigned'), description: t('ui.program_sent', { name: studentName }) });
-    } else {
-      toast({ title: t('ui.error'), description: t('ui.program_assign_error'), variant: 'destructive' });
     }
   };
 
@@ -507,24 +446,6 @@ export default function AdminDashboard() {
       setDeletePromptConfirm(null);
       setPrompts(prev => prev.filter(p => p.id !== id));
       toast({ title: t('ui.deleted'), description: t('ui.prompt_removed') });
-    }
-  };
-
-  const handleAssignPrompt = async (promptId: number, studentId: string, studentName: string) => {
-    const res = await fetch(`/api/admin/prompts/${promptId}/assign`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId }),
-    });
-    if (res.ok) {
-      setAssigningPrompt(null);
-      const body = await res.json().catch(() => ({}));
-      toast(body?.alreadyAssigned
-        ? { title: t('ui.already_there'), description: t('ui.prompt_exists', { name: studentName }) }
-        : { title: t('ui.assigned'), description: t('ui.prompt_sent', { name: studentName }) });
-    } else {
-      toast({ title: t('ui.error'), description: t('ui.prompt_assign_error'), variant: 'destructive' });
     }
   };
 
@@ -915,58 +836,7 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <div className="relative">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-primary border-primary/30 hover:bg-primary/10"
-                              onClick={() => setAssigningProgram(assigningProgram === program.id ? null : program.id)}
-                            >
-                              {t('ui.assign_menu')} <ChevronDown className="w-3 h-3 ml-1" />
-                            </Button>
-                            {assigningProgram === program.id && (
-                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[240px] max-h-80 overflow-y-auto">
-                                {studentAccounts && studentAccounts.length > 0 ? (
-                                  <>
-                                    <button
-                                      className="w-full text-left px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/10 transition-colors flex items-center gap-2 border-b border-border"
-                                      disabled={assigningAll === program.id}
-                                      onClick={() => handleAssignMany(program.id, studentAccounts)}
-                                    >
-                                      <Users className="w-4 h-4" />
-                                      {assigningAll === program.id ? t('ui.assigning') : t('ui.all_students', { count: studentAccounts.length })}
-                                    </button>
-                                    {groupAccounts(studentAccounts).filter(group => group.name !== null).map(group => (
-                                      <button
-                                        key={group.name}
-                                        className="w-full text-left px-4 py-2.5 text-sm font-semibold hover:bg-muted/50 transition-colors flex items-center gap-2 border-b border-border"
-                                        disabled={assigningAll === program.id}
-                                        onClick={() => handleAssignMany(program.id, group.accounts)}
-                                      >
-                                        <Users className="w-4 h-4 shrink-0" />
-                                        {t('ui.assign_group', { name: group.name ?? '', count: group.accounts.length })}
-                                      </button>
-                                    ))}
-                                    <p className="px-4 pt-3 pb-1 text-xs text-muted-foreground">{t('ui.assign_single')}</p>
-                                    {groupAccounts(studentAccounts).flatMap(group => group.accounts).map(account => (
-                                      <button
-                                        key={account.id}
-                                        className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
-                                        onClick={() => handleAssignProgram(program.id, account.id, account.displayName)}
-                                      >
-                                        <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
-                                          {account.displayName[0]?.toUpperCase()}
-                                        </span>
-                                        {account.displayName}
-                                      </button>
-                                    ))}
-                                  </>
-                                ) : (
-                                  <div className="px-4 py-3 text-xs text-muted-foreground">{t('admin.programs_no_students')}</div>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <AssignMenu kind="programs" id={program.id} accounts={studentAccounts ?? []} />
 
                           <Button
                             size="sm"
@@ -1077,36 +947,7 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0 ml-4">
-                          <div className="relative">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-primary border-primary/30 hover:bg-primary/10"
-                              onClick={() => setAssigningPrompt(assigningPrompt === prompt.id ? null : prompt.id)}
-                            >
-                              {t('admin.programs_assign')} <ChevronDown className="w-3 h-3 ml-1" />
-                            </Button>
-                            {assigningPrompt === prompt.id && (
-                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[180px] overflow-hidden">
-                                {studentAccounts && studentAccounts.length > 0 ? (
-                                  studentAccounts.map(account => (
-                                    <button
-                                      key={account.id}
-                                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
-                                      onClick={() => handleAssignPrompt(prompt.id, account.id, account.displayName)}
-                                    >
-                                      <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
-                                        {account.displayName[0]?.toUpperCase()}
-                                      </span>
-                                      {account.displayName}
-                                    </button>
-                                  ))
-                                ) : (
-                                  <div className="px-4 py-3 text-xs text-muted-foreground">{t('admin.programs_no_students')}</div>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <AssignMenu kind="prompts" id={prompt.id} accounts={studentAccounts ?? []} />
 
                           {deletePromptConfirm === prompt.id ? (
                             <div className="flex items-center gap-2">
