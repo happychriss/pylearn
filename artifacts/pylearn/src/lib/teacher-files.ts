@@ -3,6 +3,16 @@ import type { LibraryFile, ProjectFile } from '@workspace/api-client-react';
 // Demonstration files that are not in the library are recognised by this prefix.
 export const SHOW_PREFIX = /^(zeigen|show)_/i;
 
+const UMLAUTS: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
+const searchable = (text: string) =>
+  text.normalize('NFC').toLowerCase().replace(/[äöüß]/g, c => UMLAUTS[c]).replace(/[_\s-]+/g, ' ').trim();
+
+/** True if the file name contains every typed word. Case, umlauts and "_" do not matter. */
+export function matchesFileSearch(filename: string, query: string): boolean {
+  const name = searchable(filename.replace(/\.prompt$/, ''));
+  return searchable(query).split(' ').every(word => name.includes(word));
+}
+
 export type TeacherFileSection = 'own' | 'show' | 'library';
 
 /** Splits the teacher's files into own files, files to show, and assignable library files. Empty sections are left out. */

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { useCreateFile, useDeleteFile, type LibraryFile, type ProjectFile } from '@workspace/api-client-react';
-import { FileCode, Plus, Trash2, File as FileIcon, Image, Upload, MessageCircle, Loader2, ChevronDown, RotateCcw } from 'lucide-react';
+import { FileCode, Plus, Trash2, File as FileIcon, Image, Upload, MessageCircle, Loader2, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from '../ui/dialog';
@@ -9,7 +9,7 @@ import { toast } from '@/hooks/use-toast';
 import { shadowedModuleName } from '@/lib/module-names';
 import { getSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
-import { SHOW_PREFIX, teacherFileSections } from '@/lib/teacher-files';
+import { matchesFileSearch, SHOW_PREFIX, teacherFileSections } from '@/lib/teacher-files';
 
 interface UploadedImage {
   filename: string;
@@ -53,6 +53,8 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   }, [openFiles, deletingFileId]);
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; filename: string } | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [search, setSearch] = useState('');
+  const isSearching = !!library && search.trim() !== '';
   const [resetTarget, setResetTarget] = useState<ProjectFile | null>(null);
   const [images, setImages] = useState<UploadedImage[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -130,6 +132,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
     setIsDialogOpen(false);
     setNewFilename('');
     setCreateError('');
+    setSearch(''); // otherwise the new file could be filtered out
     setCreatingFile(true);
     setPendingFilename(name);
     createFile.mutate({ data: { filename: name, content: `${t('ui.new_file')}\n` } }, {
@@ -249,6 +252,31 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
         </Dialog>}
       </div>
       
+      {library && (
+        <div className="relative px-2 pt-2 shrink-0">
+          <Search className="absolute left-4 top-1/2 mt-1 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+          <Input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => e.key === 'Escape' && setSearch('')}
+            placeholder={t('sidebar.search_placeholder')}
+            aria-label={t('sidebar.search_placeholder')}
+            className="h-8 pl-7 pr-7 text-sm"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              title={t('sidebar.search_clear')}
+              aria-label={t('sidebar.search_clear')}
+              className="absolute right-3.5 top-1/2 mt-1 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
         {(() => {
           const isChatMode = aiMode === 'chat';
@@ -275,7 +303,12 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
             );
           }
 
+          const visibleFiles = isSearching ? filteredFiles.filter(f => matchesFileSearch(f.filename, search)) : filteredFiles;
+
           return <>
+            {isSearching && visibleFiles.length === 0 && (
+              <p className="p-4 text-center text-sm text-muted-foreground">{t('sidebar.search_none')}</p>
+            )}
             {creatingFile && !isChatMode && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -283,19 +316,19 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
               </div>
             )}
             {library
-              ? teacherFileSections(filteredFiles, library).map(({ section, files }) => (
+              ? teacherFileSections(visibleFiles, library).map(({ section, files }) => (
                   <div key={section} className="space-y-0.5 pb-2">
                     <button
                       type="button"
-                      aria-expanded={!collapsed[section]}
+                      aria-expanded={isSearching || !collapsed[section]}
                       onClick={() => setCollapsed(prev => ({ ...prev, [section]: !prev[section] }))}
                       className="w-full flex items-center gap-1 px-1 py-1 text-xs font-semibold text-sidebar-foreground/70 hover:text-sidebar-foreground"
                     >
-                      <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${collapsed[section] ? '-rotate-90' : ''}`} />
+                      <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${collapsed[section] && !isSearching ? '-rotate-90' : ''}`} />
                       <span className="truncate">{t(`sidebar.section_${section}${isChatMode ? '_prompts' : ''}`)}</span>
                       <span className="font-normal opacity-70">({files.length})</span>
                     </button>
-                    {!collapsed[section] && files.map(renderFile)}
+                    {(isSearching || !collapsed[section]) && files.map(renderFile)}
                   </div>
                 ))
               : filteredFiles.map(renderFile)}
