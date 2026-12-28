@@ -6,6 +6,7 @@ import { AiChatBody, AcceptSuggestionBody, AcceptSuggestionResponse } from "@wor
 import { buildSystemPrompt, buildConversation } from "../lib/ai-prompt";
 import { resolveApiKey, streamFromProvider } from "../lib/ai-provider";
 import { applyChanges, type RawChange } from "../lib/suggestion-apply";
+import { readSuggestionBlock } from "../lib/suggestion-block";
 
 const router: IRouter = Router();
 
@@ -41,13 +42,6 @@ interface SuggestionPayload {
   explanation: string;
 }
 
-/** Repair common AI-generated JSON problems using the jsonrepair library.
- *  Handles trailing commas, single quotes, missing brackets, JS string concatenation,
- *  // comments, backtick fences, and many other LLM output quirks. */
-function repairJson(str: string): string {
-  return jsonrepair(str);
-}
-
 /** Parse the AI response and resolve it to a final SuggestionPayload (with computed newContent),
  *  or return an error string, or null if no suggestion was present at all. */
 function extractSuggestion(
@@ -55,9 +49,9 @@ function extractSuggestion(
   fileContext: string,
   filename: string,
 ): { text: string; suggestion: SuggestionPayload | null; error?: string } {
-  const tryResolve = (jsonStr: string, cleanText: string) => {
-    const raw = JSON.parse(repairJson(jsonStr)) as RawSuggestionPayload;
-    if (!raw.explanation) return null;
+  const tryResolve = (payload: unknown, cleanText: string) => {
+    const raw = payload as RawSuggestionPayload | null;
+    if (!raw?.explanation) return null;
 
     // Preferred: the AI returns the complete updated file. No anchor matching, so this
     // can never fail with "could not find" / ambiguous-line errors.
@@ -91,31 +85,13 @@ function extractSuggestion(
   };
 
   // Primary format: ---SUGGESTION--- ... ---END_SUGGESTION---
-  const marker = "---SUGGESTION---";
-  const endMarker = "---END_SUGGESTION---";
-  const startIdx = fullText.indexOf(marker);
-  const endIdx = fullText.indexOf(endMarker);
-
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    // Strip backtick fences the AI sometimes wraps around the JSON despite instructions
-    let jsonStr = fullText.slice(startIdx + marker.length, endIdx).trim();
-    jsonStr = jsonStr.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
-    const cleanText = fullText.slice(0, startIdx).trim();
-    try {
-      const resolved = tryResolve(jsonStr, cleanText);
-      if (resolved) {
-        if ('error' in resolved) {
-          console.error('[AI suggestion] applyChanges failed:', resolved.error);
-          console.error('[AI suggestion] raw JSON:\n', jsonStr);
-          return { text: resolved.cleanText, suggestion: null, error: resolved.error };
-        }
-        return { text: resolved.cleanText, suggestion: resolved.suggestion! };
-      }
-    } catch (e) {
-      console.error('[AI suggestion] JSON parse failed:', e instanceof Error ? e.message : e);
-      console.error('[AI suggestion] raw JSON:\n', jsonStr);
-      return { text: cleanText, suggestion: null, error: 'Suggestion JSON could not be parsed' };
-    }
+  const block = readSuggestionBlock(fullText);
+  if (block) {
+    const resolved = tryResolve(block.payload, block.cleanText);
+    if (resolved && !("error" in resolved)) return { text: resolved.cleanText, suggestion: resolved.suggestion! };
+    const error = resolved?.error ?? "Suggestion JSON could not be read";
+    console.error("[AI suggestion]", error);
+    return { text: block.cleanText, suggestion: null, error };
   }
 
   // Fallback: ```suggestion fence
@@ -123,7 +99,7 @@ function extractSuggestion(
   if (fenceMatch) {
     const cleanText = fullText.slice(0, fenceMatch.index).trim();
     try {
-      const resolved = tryResolve(fenceMatch[1].trim(), cleanText);
+      const resolved = tryResolve(JSON.parse(jsonrepair(fenceMatch[1].trim())), cleanText);
       if (resolved) {
         if ('error' in resolved) return { text: resolved.cleanText, suggestion: null, error: resolved.error };
         return { text: resolved.cleanText, suggestion: resolved.suggestion! };
@@ -247,7 +223,10 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
       if (suggestion) {
         res.write(`data: ${JSON.stringify({ type: "suggestion", suggestion, cleanText: text })}\n\n`);
       } else if (error) {
-        res.write(`data: ${JSON.stringify({ type: "suggestion", suggestion: null, cleanText: `${text}\n\n⚠ Could not apply automatically: ${error}` })}\n\n`);
+        // Nothing to accept: the student can ask again without losing a credit.
+        await refundCredit();
+        const hint = "⚠ Der Vorschlag kam nicht richtig an. Stell deine Frage bitte noch einmal.";
+        res.write(`data: ${JSON.stringify({ type: "suggestion", suggestion: null, cleanText: `${text}\n\n${hint}`.trim() })}\n\n`);
       }
     }
 
