@@ -30,7 +30,7 @@ import pylearn
 | App | Commands |
 |---|---|
 | Terminal | \`print()\`, \`input()\` (plain Python) |
-| Turtle drawing | \`pylearn.Turtle(width, height)\`, then \`t.forward\`, \`t.backward\`, \`t.left\`, \`t.right\`, \`t.goto\`, \`t.setheading\`, \`t.penup\`, \`t.pendown\`, \`t.pensize\`, \`t.pencolor\`, \`t.fillcolor\`, \`t.color\`, \`t.begin_fill\`, \`t.end_fill\`, \`t.circle\`, \`t.dot\`, \`t.write\`, \`t.bgcolor\`, \`t.position\`, \`t.heading\`, \`t.clear\`, \`t.done\` |
+| Turtle drawing | \`pylearn.Turtle(width, height)\`, then \`t.forward\`, \`t.backward\`, \`t.left\`, \`t.right\`, \`t.goto\`, \`t.setheading\`, \`t.penup\`, \`t.pendown\`, \`t.pensize\`, \`t.pencolor\`, \`t.fillcolor\`, \`t.color\`, \`t.begin_fill\`, \`t.end_fill\`, \`t.circle\`, \`t.dot\`, \`t.write\`, \`t.bgcolor\`, \`t.grid\`, \`t.position\`, \`t.heading\`, \`t.clear\`, \`t.done\` |
 | Charts | \`pylearn.Figure(title, height)\`, \`fig.line\`, \`fig.points\`, \`fig.bar\`, \`pylearn.show(fig)\` |
 | Adventure | \`scene\`, \`say\`, \`ask\`, \`show_sprite\`, \`move_sprite\`, \`hide_sprite\`, \`show_text\`, \`clear_text\` |
 | HTML | \`pylearn.show(html_string)\`, \`pylearn.display(html, mime="text/html")\` |
@@ -147,6 +147,7 @@ t.color("#ff0000")              # set pen AND fill color
 t.color("#ff0000", "#00ff00")   # set pen + fill color
 t.color(255, 0, 0)              # RGB numbers work too
 t.bgcolor("#0f172a")      # canvas background color (default white)
+t.grid()                  # show a grid with x and y numbers under the drawing (off by default)
 
 # Shapes
 t.dot(size=5, color=None)       # filled dot at current position

@@ -46,6 +46,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
   const {
     setOpenFiles,
+    setActiveFile,
     activeFileId,
     unsavedChanges,
     clearUnsavedContent,
@@ -117,6 +118,16 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   useEffect(() => {
     if (files) setOpenFiles(files);
   }, [files, setOpenFiles]);
+
+  // Never start with a blank editor: open the first file once the list arrives.
+  // Only once per visit, so a file that was just created is not replaced before
+  // the next refetch lists it.
+  const initialFileOpened = useRef(false);
+  useEffect(() => {
+    if (initialFileOpened.current || !files?.length) return;
+    initialFileOpened.current = true;
+    if (!files.some(f => f.id === activeFileId)) setActiveFile(files[0].id);
+  }, [files, activeFileId, setActiveFile]);
 
   useEffect(() => {
     if (!user?.id) return;
