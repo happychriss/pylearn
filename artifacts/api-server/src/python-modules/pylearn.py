@@ -173,6 +173,7 @@ class _Screen:
         self.width = width
         self.height = height
         self.bg = None
+        self.grid = False
         self.commands = []   # list of [owner_id, cmd_dict]
         self.points = 0
         self.dirty = False
@@ -193,10 +194,39 @@ class _Screen:
             print("[pylearn] Your drawing is very big — only the first part is shown. "
                   "Try fewer steps in your loop.")
 
+    def _grid_commands(self):
+        """Grid lines every 50 pixels and numbers every 100, drawn under the picture."""
+        w, h = self.width, self.height
+        step = 50 * max(1, math.ceil(max(w, h) / 2000))  # huge canvas: fewer lines
+        cmds = []
+
+        def line(x1, y1, x2, y2, strong):
+            cmds.append({"cmd": "path", "points": [[x1, y1], [x2, y2]],
+                         "color": "#94a3b8" if strong else "#dbe3ec", "width": 1})
+
+        def label(x, y, text, align="left", weight=""):
+            cmds.append({"cmd": "text", "x": x, "y": y, "text": text, "color": "#475569",
+                         "size": 16, "align": align, "weight": weight, "family": "sans-serif"})
+
+        for x in range(step, math.ceil(w), step):
+            line(x, 0, x, h, x % (2 * step) == 0)
+        for y in range(step, math.ceil(h), step):
+            line(0, y, w, y, y % (2 * step) == 0)
+        label(4, 17, "0")
+        for x in range(2 * step, math.ceil(w), 2 * step):
+            label(x + 4, 17, str(x))
+        for y in range(2 * step, math.ceil(h), 2 * step):
+            label(4, y - 4, str(y))
+        label(w - 6, 17, "x", "right", "bold")
+        label(4, h - 6, "y", "left", "bold")
+        return cmds
+
     def emit(self):
         commands = []
         if self.bg is not None:
             commands.append({"cmd": "bgcolor", "color": self.bg})
+        if self.grid:
+            commands.extend(self._grid_commands())
         commands.extend(cmd for _, cmd in self.commands)
         _emit("application/vnd.pylearn.canvas+json", {
             "commands": commands,
@@ -573,6 +603,11 @@ class Turtle:
     def bgcolor(self, *args):
         """Set the canvas background colour."""
         self._screen.bg = _color(*args)
+        self._screen.dirty = True
+
+    def grid(self):
+        """Show a grid with x and y numbers under the drawing, to read coordinates."""
+        self._screen.grid = True
         self._screen.dirty = True
 
     def done(self):

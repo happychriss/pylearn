@@ -128,3 +128,19 @@ test("clear() frees the drawing budget; color(r,g,b) and write(text, size) work"
   const text = canvasCommands(events).find((c) => c.cmd === "text")!;
   assert.equal(text.size, 32);
 });
+
+test("grid() draws numbered lines under the picture, survives clear(), and is off by default", () => {
+  const plain = canvasCommands(run("import pylearn\nt=pylearn.Turtle()\nt.forward(100)\nt.done()").events);
+  assert.equal(plain.length, 1);
+
+  const cmds = canvasCommands(
+    run("import pylearn\nt=pylearn.Turtle()\nt.fd(10)\nt.clear()\nt.bgcolor('white')\nt.goto(400,150)\nt.grid()\nt.done()").events,
+  );
+  assert.equal(cmds[0].cmd, "bgcolor");
+  assert.deepEqual((cmds[cmds.length - 1].points as number[][])[1], [400, 150], "the drawing is on top of the grid");
+  const labels = cmds.filter((c) => c.cmd === "text").map((c) => c.text);
+  for (const n of ["0", "100", "500", "x", "y"]) assert.ok(labels.includes(n), `label ${n}`);
+
+  const huge = canvasCommands(run("import pylearn\nt=pylearn.Turtle(100000, 100000)\nt.grid()\nt.done()").events);
+  assert.ok(huge.length < 200, `a huge canvas keeps the grid small, got ${huge.length} commands`);
+});

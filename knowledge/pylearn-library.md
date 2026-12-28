@@ -97,6 +97,7 @@ t.color("#ff0000")            # set pen + fill colour (like standard turtle)
 t.color("#ff0000", "#00ff00") # set pen + fill colour
 t.color(255, 0, 0)            # RGB numbers work too (pen + fill)
 t.bgcolor("#0f172a")  # canvas background colour (default white)
+t.grid()              # grid with x and y numbers under the drawing, to read coordinates (off by default)
 ```
 
 ### Shapes & Fill
