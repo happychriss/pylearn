@@ -86,7 +86,7 @@ The admin panel has a **"My Workspace"** tab (7th tab) that gives the teacher a 
 - Appears in the Students tab, but not in the assign menu (it gets the library by itself)
 - Starter file: `demo.py`, only if the library is empty
 
-**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, `zeigen_`/`show_` prefix, library) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
+**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, to show, library; "to show" means `teacher_only` library programs and files with a `zeigen_`/`show_` prefix that are not in the library) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
 
 **Session type switching:** `TeacherDemoWorkspace` calls `setSessionType('admin')` for the setup fetch, then `StudentWorkspace` calls `setSessionType('student')` — all subsequent API calls use the `sid_student` cookie and operate as the `teacher-demo` user. `setSessionType` now also notifies the WebSocket layer (`onSessionTypeChange`), which drops and reopens the socket so it **re-authenticates as the new identity** (the socket previously stayed authenticated as the original `admin` connection). The drop is deferred to a macrotask so it never runs during React render.
 
@@ -207,7 +207,7 @@ Programs and prompts are assigned through the same `components/admin/AssignMenu.
 
 ## Program Templates & Assignment
 
-Teachers manage reusable starter programs in the admin **Programs** menu. These are rows in `programTemplatesTable` (`lib/db/src/schema/programs.ts`), CRUD'd via `routes/programs.ts` (`GET/POST/PUT/DELETE /api/admin/programs`).
+Teachers manage reusable starter programs in the admin **Programs** menu. These are rows in `programTemplatesTable` (`lib/db/src/schema/programs.ts`), CRUD'd via `routes/programs.ts` (`GET/POST/PUT/DELETE /api/admin/programs`). A program with `teacher_only` set is for the teacher to show: it appears under "To show" in the teacher workspace, the assign endpoint refuses it with 403, and it is never used as a starter program. Setting the mark does not take away copies students already have.
 
 **Assignment is a snapshot copy, not a live link.** When a program is given to a student, its `content` is copied **by value** into a new `filesTable` row for that student. There is **no foreign key** from the student's file back to the template — once copied, the two are fully independent:
 

@@ -1,6 +1,6 @@
 /** Decides how the teacher's workspace follows the library. Pure, so it can be tested without a database. */
 
-export interface LibraryItem { filename: string; content: string }
+export interface LibraryItem { filename: string; content: string; teacherOnly: boolean }
 export interface WorkspaceFile { id: number; filename: string; content: string }
 export interface LibraryCopy { fileId: number; filename: string; sourceContent: string }
 

@@ -383,6 +383,9 @@ export const CreateStudentGroupBody = zod.object({
  * @summary Library programs and prompts as workspace files (teacher workspace only)
  */
 export const GetTeacherLibraryResponseItem = zod.object({
+  teacherOnly: zod
+    .boolean()
+    .describe("Only for the teacher to show, cannot be assigned to students"),
   filename: zod.string(),
   content: zod.string(),
 });

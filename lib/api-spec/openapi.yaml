@@ -992,8 +992,11 @@ components:
           format: date-time
     LibraryFile:
       type: object
-      required: [filename, content]
+      required: [filename, content, teacherOnly]
       properties:
+        teacherOnly:
+          type: boolean
+          description: Only for the teacher to show, cannot be assigned to students
         filename:
           type: string
         content:

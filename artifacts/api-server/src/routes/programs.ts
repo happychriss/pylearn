@@ -18,7 +18,7 @@ router.get("/admin/programs", async (req, res): Promise<void> => {
 
 router.post("/admin/programs", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
-  const { filename, content } = req.body;
+  const { filename, content, teacherOnly } = req.body;
   if (!filename || typeof filename !== "string") {
     res.status(400).json({ error: "filename is required" });
     return;
@@ -40,6 +40,7 @@ router.post("/admin/programs", async (req, res): Promise<void> => {
     .values({
       filename: trimmed,
       content: typeof content === "string" ? content : "",
+      teacherOnly: teacherOnly === true,
       createdByAdminId: req.user!.id,
     })
     .returning();
@@ -52,11 +53,14 @@ router.put("/admin/programs/:id", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
   const id = Number(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const { content } = req.body;
-  if (typeof content !== "string") { res.status(400).json({ error: "content is required" }); return; }
+  const { content, teacherOnly } = req.body;
+  const changes: { content?: string; teacherOnly?: boolean } = {};
+  if (typeof content === "string") changes.content = content;
+  if (typeof teacherOnly === "boolean") changes.teacherOnly = teacherOnly;
+  if (Object.keys(changes).length === 0) { res.status(400).json({ error: "content or teacherOnly is required" }); return; }
   const [updated] = await db
     .update(programTemplatesTable)
-    .set({ content })
+    .set(changes)
     .where(eq(programTemplatesTable.id, id))
     .returning();
   if (!updated) { res.status(404).json({ error: "Program not found" }); return; }
@@ -88,6 +92,11 @@ router.post("/admin/programs/:id/assign", async (req, res): Promise<void> => {
     .where(eq(programTemplatesTable.id, id));
   if (!program) {
     res.status(404).json({ error: "Program not found" });
+    return;
+  }
+  // The teacher's own account is no exception: it gets the library by itself.
+  if (program.teacherOnly) {
+    res.status(403).json({ error: "This program is for the teacher only and cannot be assigned" });
     return;
   }
   const [student] = await db

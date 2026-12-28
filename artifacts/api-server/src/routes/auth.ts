@@ -73,10 +73,12 @@ const DEFAULT_PROGRAM_CONTENT = 'print("Willkommen!")\n';
 
 // The program a new student starts with: `hello_world.py` if the library has it,
 // otherwise the first program by filename (e.g. `01_...py` of a numbered course).
+// Programs for the teacher only are never given to a student.
 async function findStarterProgram() {
   const programs = await db
     .select()
     .from(programTemplatesTable)
+    .where(eq(programTemplatesTable.teacherOnly, false))
     .orderBy(programTemplatesTable.filename, programTemplatesTable.id);
   return programs.find((p) => p.filename === DEFAULT_PROGRAM_FILENAME) ?? programs[0];
 }
@@ -84,7 +86,8 @@ async function findStarterProgram() {
 // Called when a teacher/admin logs in, so every new student has a program to receive.
 // A library with its own programs is left alone.
 async function ensureDefaultProgram(adminId: string) {
-  if (await findStarterProgram()) return;
+  const [anyProgram] = await db.select({ id: programTemplatesTable.id }).from(programTemplatesTable).limit(1);
+  if (anyProgram) return;
 
   await db.insert(programTemplatesTable).values({
     filename: DEFAULT_PROGRAM_FILENAME,

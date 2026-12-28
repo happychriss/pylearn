@@ -120,6 +120,8 @@ const translations = {
       programs_desc: 'Create programs and assign them to students',
       programs_load_demos: 'Load Demos',
       programs_loading: 'Loading...',
+      programs_teacher_only: 'Teacher only',
+      programs_teacher_only_hint: 'Appears under \u201cTo show\u201d in your workspace and cannot be assigned to students.',
       programs_new: 'New Program',
       programs_empty: 'No programs yet',
       programs_empty_desc:
@@ -545,6 +547,8 @@ const translations = {
       programs_desc: 'Programme erstellen und Sch\u00fclern zuweisen',
       programs_load_demos: 'Demos laden',
       programs_loading: 'L\u00e4dt\u2026',
+      programs_teacher_only: 'Nur für die Lehrkraft',
+      programs_teacher_only_hint: 'Steht in deinem Workspace unter „Zum Zeigen“ und lässt sich keinem Kind zuweisen.',
       programs_new: 'Neues Programm',
       programs_empty: 'Noch keine Programme',
       programs_empty_desc:

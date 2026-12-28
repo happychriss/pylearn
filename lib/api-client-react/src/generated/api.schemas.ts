@@ -96,6 +96,8 @@ export interface ProjectFile {
 }
 
 export interface LibraryFile {
+  /** Only for the teacher to show, cannot be assigned to students */
+  teacherOnly: boolean;
   filename: string;
   content: string;
 }

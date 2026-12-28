@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { planLibrarySync, promptFilename, uniqueByFilename } from "./library-sync";
 
 const nothing = { create: [], update: [], remove: [], track: [], untrack: [] };
-const lib = [{ filename: "a.py", content: "v2" }];
+const lib = [{ filename: "a.py", content: "v2", teacherOnly: false }];
 const copy = (sourceContent: string, filename = "a.py") => [{ fileId: 1, filename, sourceContent }];
 const file = (content: string, filename = "a.py") => [{ id: 1, filename, content }];
 
@@ -35,5 +35,5 @@ test("own files are ignored", () => {
 });
 test("prompt titles become safe file names and duplicate names count once", () => {
   assert.equal(promptFilename("a/b\\c"), "a-b-c.prompt");
-  assert.deepEqual(uniqueByFilename([{ filename: "a", content: "1" }, { filename: "a", content: "2" }]), [{ filename: "a", content: "1" }]);
+  assert.deepEqual(uniqueByFilename([lib[0], { ...lib[0], content: "other" }]), lib);
 });

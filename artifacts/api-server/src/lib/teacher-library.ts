@@ -11,8 +11,8 @@ export async function listLibrary(): Promise<LibraryItem[]> {
     db.select().from(promptTemplatesTable).orderBy(promptTemplatesTable.id),
   ]);
   return uniqueByFilename([
-    ...programs.map(({ filename, content }) => ({ filename, content })),
-    ...prompts.map(({ title, content }) => ({ filename: promptFilename(title), content })),
+    ...programs.map(({ filename, content, teacherOnly }) => ({ filename, content, teacherOnly })),
+    ...prompts.map(({ title, content }) => ({ filename: promptFilename(title), content, teacherOnly: false })),
   ]);
 }
 
@@ -45,7 +45,7 @@ export async function syncTeacherLibrary(): Promise<void> {
       await tx.delete(teacherLibraryCopiesTable).where(inArray(teacherLibraryCopiesTable.fileId, plan.untrack));
     }
     const created = plan.create.length
-      ? await tx.insert(filesTable).values(plan.create.map((item) => ({ userId: TEACHER_DEMO_ID, ...item }))).returning()
+      ? await tx.insert(filesTable).values(plan.create.map(({ filename, content }) => ({ userId: TEACHER_DEMO_ID, filename, content }))).returning()
       : [];
     const tracked = [
       ...plan.track,

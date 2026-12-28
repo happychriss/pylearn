@@ -20,6 +20,7 @@ import { Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Co
 import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { Logo } from '@/components/Logo';
+import { Switch } from '@/components/ui/switch';
 import { AssignMenu } from '@/components/admin/AssignMenu';
 import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
 import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
@@ -30,6 +31,7 @@ interface ProgramTemplate {
   id: number;
   filename: string;
   content: string;
+  teacherOnly: boolean;
   createdByAdminId: string;
   createdAt: string;
   updatedAt: string;
@@ -204,6 +206,7 @@ export default function AdminDashboard() {
   const [newProgramOpen, setNewProgramOpen] = useState(false);
   const [newProgramFilename, setNewProgramFilename] = useState('');
   const [newProgramContent, setNewProgramContent] = useState('');
+  const [newProgramTeacherOnly, setNewProgramTeacherOnly] = useState(false);
   const [savingProgram, setSavingProgram] = useState(false);
   const [editingProgram, setEditingProgram] = useState<ProgramTemplate | null>(null);
   const [editProgramContent, setEditProgramContent] = useState('');
@@ -304,7 +307,7 @@ export default function AdminDashboard() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename, content: newProgramContent }),
+        body: JSON.stringify({ filename, content: newProgramContent, teacherOnly: newProgramTeacherOnly }),
       });
       if (res.ok) {
         await fetchPrograms();
@@ -312,6 +315,7 @@ export default function AdminDashboard() {
         setNewProgramOpen(false);
         setNewProgramFilename('');
         setNewProgramContent('');
+        setNewProgramTeacherOnly(false);
       } else {
         const err = await res.json();
         toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
@@ -341,6 +345,23 @@ export default function AdminDashboard() {
       }
     } finally {
       setSavingProgram(false);
+    }
+  };
+
+  const handleTeacherOnly = async (program: ProgramTemplate, teacherOnly: boolean) => {
+    const show = (value: boolean) => setPrograms(prev => prev.map(p => p.id === program.id ? { ...p, teacherOnly: value } : p));
+    show(teacherOnly);
+    try {
+      const res = await fetch(`/api/admin/programs/${program.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teacherOnly }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      show(!teacherOnly);
+      toast({ title: t('ui.error'), description: t('ui.program_save_error'), variant: 'destructive' });
     }
   };
 
@@ -738,7 +759,7 @@ export default function AdminDashboard() {
           <TabsContent value="programs">
             <Dialog open={newProgramOpen} onOpenChange={(open) => {
               setNewProgramOpen(open);
-              if (!open) { setNewProgramFilename(''); setNewProgramContent(''); }
+              if (!open) { setNewProgramFilename(''); setNewProgramContent(''); setNewProgramTeacherOnly(false); }
             }}>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
@@ -766,6 +787,13 @@ export default function AdminDashboard() {
                       value={newProgramContent}
                       onChange={e => setNewProgramContent(e.target.value)}
                     />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Switch id="prog-teacher-only" checked={newProgramTeacherOnly} onCheckedChange={setNewProgramTeacherOnly} />
+                    <div>
+                      <Label htmlFor="prog-teacher-only">{t('admin.programs_teacher_only')}</Label>
+                      <p className="text-xs text-muted-foreground">{t('admin.programs_teacher_only_hint')}</p>
+                    </div>
                   </div>
                 </div>
                 <DialogFooter>
@@ -837,7 +865,13 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <AssignMenu kind="programs" id={program.id} accounts={studentAccounts ?? []} />
+                          <label className="flex items-center gap-2 mr-2 text-xs text-muted-foreground cursor-pointer" title={t('admin.programs_teacher_only_hint')}>
+                            <Switch checked={program.teacherOnly} onCheckedChange={checked => handleTeacherOnly(program, checked)} />
+                            {t('admin.programs_teacher_only')}
+                          </label>
+                          {!program.teacherOnly && (
+                            <AssignMenu kind="programs" id={program.id} accounts={studentAccounts ?? []} />
+                          )}
 
                           <Button
                             size="sm"

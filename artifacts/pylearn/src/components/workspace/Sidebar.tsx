@@ -144,12 +144,13 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   const renderFile = (file: ProjectFile) => {
     const isDirty = unsavedChanges[file.id] !== undefined;
     const isActive = activeFileId === file.id;
-    const original = library?.find(item => item.filename === file.filename)?.content;
+    const libraryItem = library?.find(item => item.filename === file.filename);
+    const original = libraryItem?.content;
     const isChanged = original !== undefined && (unsavedChanges[file.id] ?? file.content) !== original;
     const isPrompt = file.filename.endsWith('.prompt');
     const fullName = isPrompt ? file.filename.replace(/\.prompt$/, '') : file.filename;
     // Under the "To show" heading the prefix only pushes the telling part out of view.
-    const displayName = library && original === undefined ? fullName.replace(SHOW_PREFIX, '') : fullName;
+    const displayName = library && (!libraryItem || libraryItem.teacherOnly) ? fullName.replace(SHOW_PREFIX, '') : fullName;
 
     return (
       <div
