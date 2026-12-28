@@ -18,7 +18,9 @@ import {
 // Largest single message a browser may send (a run with all its files). The ws
 // default is 100 MiB, which one crafted message could use to exhaust memory.
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
-const MAX_FILES_PER_RUN = 30;
+// The teacher workspace holds the whole program library, so this must stay well
+// above its size. The total is still capped by MAX_PAYLOAD_BYTES.
+const MAX_FILES_PER_RUN = 100;
 const MAX_FILE_CHARS = 512 * 1024;
 const MAX_INPUT_CHARS = 8 * 1024;
 const MAX_HELP_MESSAGE_CHARS = 500;
