@@ -93,7 +93,7 @@ function safeSend(client: WsClient, payload: string, droppable = false): void {
   if (droppable && client.droppedOutput && ws.bufferedAmount < MAX_BUFFERED_BYTES / 4) {
     client.droppedOutput = false;
     try {
-      ws.send(JSON.stringify({ type: "pty-output", data: "\r\n[Slow connection — some output was skipped.]\r\n" }));
+      ws.send(JSON.stringify({ type: "pty-output", data: "\r\n[Langsame Verbindung: Ein Teil der Ausgabe fehlt.]\r\n" }));
     } catch { /* closing */ }
   }
   try {
@@ -279,7 +279,7 @@ export function setupWebSocket(server: Server) {
  * with a clear message, and close sockets so clients reconnect to the new server.
  */
 export function shutdownWebSocket(): void {
-  stopAllPtySessions("\r\n[The server is restarting — your program was stopped. Please run it again in a few seconds.]\r\n");
+  stopAllPtySessions("\r\n[Der Server startet neu, dein Programm wurde gestoppt. Führe es in ein paar Sekunden noch einmal aus.]\r\n");
   const payload = JSON.stringify({ type: "server-restarting" });
   clients.forEach((client) => safeSend(client, payload));
   clients.forEach((_client, ws) => {
@@ -424,7 +424,7 @@ function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
       const userId = client.userId;
       const files = parseRunFiles(msg);
       if (!files) {
-        safeSend(client, JSON.stringify({ type: "pty-output", data: "\r\n[Your program is too big to run.]\r\n" }));
+        safeSend(client, JSON.stringify({ type: "pty-output", data: "\r\n[Dein Programm ist zu groß zum Ausführen.]\r\n" }));
         safeSend(client, JSON.stringify({ type: "pty-exit", exitCode: 1 }));
         return;
       }

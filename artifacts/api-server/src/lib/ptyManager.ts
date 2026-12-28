@@ -300,15 +300,15 @@ function killProcessTree(session: PtySession) {
 export function signalMessage(signal: number): string | null {
   switch (signal) {
     case 2: // SIGINT: Ctrl-C, Python exits with KeyboardInterrupt
-      return "\r\n[Program interrupted (Ctrl-C).]\r\n";
+      return "\r\n[Programm abgebrochen (Strg+C).]\r\n";
     case 24: // SIGXCPU: CPU-time limit
-      return "\r\n[Program stopped — it used the computer's brain for too long. Is there a loop that never ends?]\r\n";
+      return "\r\n[Programm gestoppt: Es hat zu lange gerechnet. Gibt es eine Schleife, die nie aufhört?]\r\n";
     case 25: // SIGXFSZ: file-size limit
-      return "\r\n[Program stopped — it tried to write a file that is too big.]\r\n";
+      return "\r\n[Programm gestoppt: Es wollte eine zu große Datei schreiben.]\r\n";
     case 9: // SIGKILL: usually the memory limit
-      return "\r\n[Program stopped — it used too much memory.]\r\n";
+      return "\r\n[Programm gestoppt: Es hat zu viel Speicher gebraucht.]\r\n";
     default:
-      return `\r\n[Program stopped by the system (signal ${signal}).]\r\n`;
+      return `\r\n[Programm vom System gestoppt (Signal ${signal}).]\r\n`;
   }
 }
 
@@ -346,7 +346,7 @@ function limitHit(userId: string, session: PtySession, message: string) {
 function resetIdleTimer(userId: string, session: PtySession) {
   clearTimeout(session.idleTimer);
   session.idleTimer = setTimeout(() => {
-    limitHit(userId, session, `\r\n[Program stopped after ${Math.round(IDLE_TIMEOUT_MS / 60_000)} minutes without any input or output.]\r\n`);
+    limitHit(userId, session, `\r\n[Programm gestoppt: ${Math.round(IDLE_TIMEOUT_MS / 60_000)} Minuten lang ist nichts passiert.]\r\n`);
   }, IDLE_TIMEOUT_MS);
 }
 
@@ -360,7 +360,7 @@ function processOutput(userId: string, session: PtySession, data: string): strin
   session.displayBuffer = buffer;
 
   if (buffer.length > MAX_DISPLAY_MARKER_BYTES) {
-    limitHit(userId, session, "\r\n[Program stopped — one picture or drawing was too big.]\r\n");
+    limitHit(userId, session, "\r\n[Programm gestoppt: Ein Bild oder eine Zeichnung war zu groß.]\r\n");
     return null;
   }
 
@@ -369,7 +369,7 @@ function processOutput(userId: string, session: PtySession, data: string): strin
   session.displayBytes += markerBytes;
   session.displayEvents += events.length;
   if (session.displayBytes > MAX_DISPLAY_BYTES || session.displayEvents > MAX_DISPLAY_EVENTS) {
-    limitHit(userId, session, "\r\n[Drawing limit reached — program stopped. Try drawing less in a loop.]\r\n");
+    limitHit(userId, session, "\r\n[Programm gestoppt: Es hat zu viel gezeichnet. Gibt es eine Schleife, die nie aufhört?]\r\n");
     return null;
   }
 
@@ -424,7 +424,7 @@ export function startPtySession(
   // Capacity guard: a normal class is well under this. Prevents a single runaway
   // or abusive client from spawning unbounded interpreters on the shared machine.
   if (sessions.size >= MAX_CONCURRENT_SESSIONS) {
-    onOutput("\r\n[Server busy — too many programs running. Please try again in a moment.]\r\n");
+    onOutput("\r\n[Gerade laufen zu viele Programme. Versuch es gleich noch einmal.]\r\n");
     onExit(1);
     return;
   }
@@ -433,7 +433,7 @@ export function startPtySession(
   if (SANDBOX_ENABLED) {
     uid = allocateUid();
     if (uid === null) {
-      onOutput("\r\n[Server busy — too many programs running. Please try again in a moment.]\r\n");
+      onOutput("\r\n[Gerade laufen zu viele Programme. Versuch es gleich noch einmal.]\r\n");
       onExit(1);
       return;
     }
@@ -472,7 +472,7 @@ export function startPtySession(
     console.error(`[ptyManager] Failed to start run for user ${userId}:`, err);
     if (uid !== null) killUidAndRelease(uid, tmpDir);
     if (tmpDir) removeTmpDir(tmpDir, userId);
-    onOutput("\r\n[Could not start your program — please try again.]\r\n");
+    onOutput("\r\n[Dein Programm konnte nicht starten. Versuch es noch einmal.]\r\n");
     onExit(1);
     return;
   }
@@ -501,7 +501,7 @@ export function startPtySession(
 
   // Absolute ceiling: kills the run after MAX_WALL_MS regardless of activity.
   session.hardTimer = setTimeout(() => {
-    limitHit(userId, session, "\r\n[Program stopped — it ran longer than the time limit.]\r\n");
+    limitHit(userId, session, "\r\n[Programm gestoppt: Es lief zu lange.]\r\n");
   }, MAX_WALL_MS);
 
   shell.onData((data) => {
@@ -514,7 +514,7 @@ export function startPtySession(
 
     session.bytesSent += filtered.length;
     if (session.bytesSent > MAX_OUTPUT_BYTES) {
-      limitHit(userId, session, "\r\n[Output limit reached — program stopped. Try printing less.]\r\n");
+      limitHit(userId, session, "\r\n[Programm gestoppt: Es hat zu viel Text ausgegeben. Gibt es eine Schleife, die nie aufhört?]\r\n");
       return;
     }
     try { onOutput(filtered); } catch (err) {
