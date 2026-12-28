@@ -7,6 +7,9 @@
  */
 
 export interface UpdateStudentCreditsBody {
-  /** @minimum 0 */
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
   aiCredits: number;
 }

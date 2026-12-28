@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/hooks/use-toast';
 import { useTranslation } from '@/lib/i18n';
+import { DEFAULT_CREDITS, MAX_CREDITS, parseCredits } from '@/lib/student-groups';
 
 const MAX_STUDENTS = 40; // same limit as CreateStudentGroupBody in openapi.yaml
 
@@ -12,18 +13,20 @@ export function CreateGroupForm({ onClose, onCreated }: { onClose: () => void; o
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [count, setCount] = useState('');
+  const [credits, setCredits] = useState(String(DEFAULT_CREDITS));
   const createGroup = useCreateStudentGroup();
   // isPending only updates on the next render, too late to stop a double click.
   const submitting = useRef(false);
 
   const countNumber = Number(count);
-  const valid = name.trim() !== '' && Number.isInteger(countNumber) && countNumber >= 1 && countNumber <= MAX_STUDENTS;
+  const aiCredits = parseCredits(credits);
+  const valid = aiCredits !== null && name.trim() !== '' && Number.isInteger(countNumber) && countNumber >= 1 && countNumber <= MAX_STUDENTS;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid || submitting.current) return;
     submitting.current = true;
-    createGroup.mutate({ data: { name: name.trim(), count: countNumber } }, {
+    createGroup.mutate({ data: { name: name.trim(), count: countNumber, aiCredits } }, {
       onSuccess: (group) => {
         toast({ title: t('admin.group_created'), description: t('admin.group_created_desc', { count: group.students.length, name: group.name }) });
         onCreated();
@@ -47,6 +50,10 @@ export function CreateGroupForm({ onClose, onCreated }: { onClose: () => void; o
         <div className="space-y-1.5">
           <Label htmlFor="group-count">{t('admin.group_count_label')}</Label>
           <Input id="group-count" type="number" min={1} max={MAX_STUDENTS} className="w-40" placeholder={`1–${MAX_STUDENTS}`} value={count} onChange={e => setCount(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="group-credits">{t('admin.group_credits_label')}</Label>
+          <Input id="group-credits" type="number" min={0} max={MAX_CREDITS} className="w-40" value={credits} onChange={e => setCredits(e.target.value)} />
         </div>
         <Button type="submit" disabled={!valid || createGroup.isPending}>
           {createGroup.isPending ? t('admin.students_creating') : t('common.create')}

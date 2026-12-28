@@ -3,6 +3,15 @@ import type { StudentAccountInfo } from '@workspace/api-client-react';
 /** The teacher's own workspace account: no student, gets the whole library by itself. */
 export const TEACHER_DEMO_ID = 'teacher-demo';
 
+export const DEFAULT_CREDITS = 10;
+export const MAX_CREDITS = 100; // same limit as in openapi.yaml
+
+/** Credits typed by the teacher, or null if it is not a whole number in the allowed range. */
+export function parseCredits(text: string): number | null {
+  const value = Number(text);
+  return text.trim() !== '' && Number.isInteger(value) && value >= 0 && value <= MAX_CREDITS ? value : null;
+}
+
 export interface StudentGroup {
   /** null: accounts that were created one by one */
   name: string | null;

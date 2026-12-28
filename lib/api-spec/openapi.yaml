@@ -587,6 +587,30 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/StudentInfo'
+  /admin/student-credits:
+    patch:
+      tags: [admin]
+      operationId: setStudentCredits
+      summary: Set AI credits for all accounts of a group or for the whole class
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetStudentCreditsBody'
+      responses:
+        '200':
+          description: Credits set. The teacher workspace account is never changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetStudentCreditsResponse'
+        '404':
+          description: No student accounts to change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /admin/students/{id}/credits:
     patch:
       tags: [admin]
@@ -1191,6 +1215,12 @@ components:
           type: integer
           minimum: 1
           maximum: 40
+        aiCredits:
+          type: integer
+          description: AI credits each account starts with
+          minimum: 0
+          maximum: 100
+          default: 10
     CreatedStudentGroupResponse:
       type: object
       required: [name, students]
@@ -1290,6 +1320,30 @@ components:
         aiCredits:
           type: integer
           minimum: 0
+          maximum: 100
+    SetStudentCreditsBody:
+      type: object
+      required: [scope, aiCredits]
+      properties:
+        scope:
+          type: string
+          enum: [all, group]
+        groupName:
+          type: string
+          description: Required when scope is group
+          minLength: 1
+        aiCredits:
+          type: integer
+          minimum: 0
+          maximum: 100
+    SetStudentCreditsResponse:
+      type: object
+      required: [updated, aiCredits]
+      properties:
+        updated:
+          type: integer
+        aiCredits:
+          type: integer
     UpdateStudentCreditsResponse:
       type: object
       required: [id, aiCredits]

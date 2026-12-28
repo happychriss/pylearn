@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { PYLEARN_LIBRARY_REFERENCE } from "../lib/pylearn-ref";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
@@ -21,6 +21,8 @@ import {
   CreateStudentGroupBody,
   ListStudentAccountsResponse,
   ToggleStudentPauseBody,
+  SetStudentCreditsBody,
+  UpdateStudentCreditsBody,
 } from "@workspace/api-zod";
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
@@ -134,9 +136,9 @@ router.post("/admin/student-groups", async (req, res): Promise<void> => {
 
   const parsed = CreateStudentGroupBody.safeParse(req.body);
   const groupName = parsed.success ? parsed.data.name.trim() : "";
-  // The generated schema does not check that the count is a whole number.
-  if (!parsed.success || !groupName || !Number.isInteger(parsed.data.count)) {
-    res.status(400).json({ error: parsed.success ? "name and a whole number are required" : parsed.error.message });
+  // The generated schema does not check for whole numbers.
+  if (!parsed.success || !groupName || !Number.isInteger(parsed.data.count) || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: parsed.success ? "name and whole numbers are required" : parsed.error.message });
     return;
   }
 
@@ -169,6 +171,7 @@ router.post("/admin/student-groups", async (req, res): Promise<void> => {
         groupName,
         pinHash: a.pinHash,
         pinPlain: a.pin,
+        aiCredits: parsed.data.aiCredits,
         createdByAdminId: req.user!.id,
       })),
     ).returning();
@@ -294,16 +297,48 @@ router.delete("/admin/students/:id", async (req, res): Promise<void> => {
   res.json({ success: true });
 });
 
+router.patch("/admin/student-credits", async (req, res): Promise<void> => {
+  if (!(await requireAdmin(req, res))) return;
+
+  const parsed = SetStudentCreditsBody.safeParse(req.body);
+  if (!parsed.success || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: "scope and a whole number of credits from 0 to 100 are required" });
+    return;
+  }
+  const { scope, groupName, aiCredits } = parsed.data;
+  if (scope === "group" && !groupName) {
+    res.status(400).json({ error: "groupName is required for a group" });
+    return;
+  }
+
+  // One statement, so either every account gets the new value or none does.
+  const isStudent = ne(studentAccountsTable.id, TEACHER_DEMO_ID);
+  const updated = await db
+    .update(studentAccountsTable)
+    .set({ aiCredits })
+    .where(scope === "group" ? and(isStudent, eq(studentAccountsTable.groupName, groupName!)) : isStudent)
+    .returning({ id: studentAccountsTable.id });
+
+  if (updated.length === 0) {
+    res.status(404).json({ error: "No student accounts found" });
+    return;
+  }
+
+  // Students with no credits left have a locked chat input until they reload the number.
+  broadcastToStudents({ type: "credits-changed" });
+  res.json({ updated: updated.length, aiCredits });
+});
+
 router.patch("/admin/students/:id/credits", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
   const studentId = req.params.id;
-  const { aiCredits } = req.body;
-
-  if (typeof aiCredits !== "number" || aiCredits < 0) {
-    res.status(400).json({ error: "aiCredits must be a non-negative number" });
+  const parsed = UpdateStudentCreditsBody.safeParse(req.body);
+  if (!parsed.success || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: "aiCredits must be a whole number from 0 to 100" });
     return;
   }
+  const { aiCredits } = parsed.data;
 
   const [account] = await db
     .select()
@@ -320,6 +355,7 @@ router.patch("/admin/students/:id/credits", async (req, res): Promise<void> => {
     .set({ aiCredits })
     .where(eq(studentAccountsTable.id, studentId));
 
+  broadcastToStudents({ type: "credits-changed" });
   res.json({ id: studentId, aiCredits });
 });
 

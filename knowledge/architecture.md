@@ -195,13 +195,15 @@ A zero-dependency, lightweight i18n layer — no external library.
 
 ## Student Groups & Login Cards
 
-`POST /api/admin/student-groups` (`name`, `count` 1–40) creates all accounts of a group in one transaction, with generated login names (`lib/login-names.ts`: simple lowercase German nouns, one syllable first, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
+`POST /api/admin/student-groups` (`name`, `count` 1–40, `aiCredits` 0–100, default 10) creates all accounts of a group in one transaction, with generated login names (`lib/login-names.ts`: simple lowercase German nouns, one syllable first, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
 
 A group is only the nullable column `student_accounts.group_name`; there is no group table. Accounts created one by one have `null` and appear under "Without a group".
 
 The PDF is built in the browser (`pylearn/src/lib/login-cards-pdf.ts`, `pdf-lib`, loaded on demand): 15 cards per A4 page with address, name and PIN, then the teacher's list with an empty column for the real name. **Real names are written on paper only and never stored.** The address on the cards is the host the teacher has open (`window.location.host`), so print them from the production site. The German UI and the cards call the PIN "Geheimcode".
 
 Programs and prompts are assigned through the same `components/admin/AssignMenu.tsx`: whole class, one group or one student. Prompts are stored as `.prompt` files; they never open in the editor and do not count as a student's first program.
+
+**AI credits for many accounts:** `PATCH /api/admin/student-credits` (`scope` `group` or `all`, `aiCredits` 0–100) sets the same number for a whole group or the whole class in one statement, never for the `teacher-demo` account. It sets, it does not add, so repeated clicks cannot pile up credits. The 0–100 range also applies to the single-student endpoint. Both send `credits-changed` over the WebSocket, so a chat input that was locked at 0 credits opens again without a reload.
 
 ---
 

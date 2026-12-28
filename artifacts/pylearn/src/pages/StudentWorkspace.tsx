@@ -177,13 +177,14 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         updateUnsavedContent(targetFileId, msg.content as string);
       }
     });
+    const offCredits = on('credits-changed', () => refetchProfile());
     const off5 = on('ai-mode-changed', (msg: Record<string, unknown>) => setPendingModeChange((msg.mode as string) || 'updated'));
     const off6 = on('cheatsheet-updated', () => refetchSheets());
     const off7 = on('session-terminated', (msg: Record<string, unknown>) => {
       setSessionTerminatedReason((msg.reason as string) || 'kicked');
     });
-    return () => { off1(); off2(); off3(); off4(); off5(); off6(); off7(); };
-  }, [on, user?.id, updateUnsavedContent, refetchSheets]);
+    return () => { off1(); off2(); off3(); off4(); off5(); off6(); off7(); offCredits(); };
+  }, [on, user?.id, updateUnsavedContent, refetchSheets, refetchProfile]);
 
   // Clean up timers on unmount
   useEffect(() => {

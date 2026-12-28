@@ -24,7 +24,8 @@ import { Switch } from '@/components/ui/switch';
 import { AssignMenu } from '@/components/admin/AssignMenu';
 import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
 import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
-import { groupAccounts } from '@/lib/student-groups';
+import { SetCreditsButton } from '@/components/admin/SetCreditsButton';
+import { groupAccounts, TEACHER_DEMO_ID } from '@/lib/student-groups';
 import { toast } from '@/hooks/use-toast';
 
 interface ProgramTemplate {
@@ -427,6 +428,8 @@ export default function AdminDashboard() {
     });
   };
 
+  const studentCount = (studentAccounts ?? []).filter(a => a.id !== TEACHER_DEMO_ID).length;
+
   const handleResetCredits = (id: string, displayName: string) => {
     updateCredits.mutate({ id, data: { aiCredits: 10 } }, {
       onSuccess: () => {
@@ -631,6 +634,12 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
+                {studentCount > 0 && (
+                  <div className="flex justify-end mb-3">
+                    <SetCreditsButton count={studentCount} onDone={refetchAccounts} />
+                  </div>
+                )}
+
                 <div className="space-y-3">
                   {groupAccounts(studentAccounts ?? []).map(group => (
                   <section key={group.name ?? ''} className="space-y-3 pb-4">
@@ -638,7 +647,12 @@ export default function AdminDashboard() {
                     <h3 className="font-semibold">
                       {group.name ?? t('admin.group_none')} <span className="text-sm font-normal text-muted-foreground">({group.accounts.length})</span>
                     </h3>
-                    <LoginCardsButton group={group} />
+                    <div className="flex gap-2">
+                      {group.name !== null && (
+                        <SetCreditsButton groupName={group.name} count={group.accounts.length} onDone={refetchAccounts} />
+                      )}
+                      <LoginCardsButton group={group} />
+                    </div>
                   </div>
                   {group.accounts.map(account => (
                     <div key={account.id} className="flex items-center justify-between p-4 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">

@@ -267,6 +267,12 @@ export interface CreateStudentGroupBody {
    * @maximum 40
    */
   count: number;
+  /**
+   * AI credits each account starts with
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits?: number;
 }
 
 export interface CreatedStudentGroupResponse {
@@ -341,7 +347,37 @@ export interface AssignToStudentBody {
 }
 
 export interface UpdateStudentCreditsBody {
-  /** @minimum 0 */
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits: number;
+}
+
+export type SetStudentCreditsBodyScope =
+  (typeof SetStudentCreditsBodyScope)[keyof typeof SetStudentCreditsBodyScope];
+
+export const SetStudentCreditsBodyScope = {
+  all: "all",
+  group: "group",
+} as const;
+
+export interface SetStudentCreditsBody {
+  scope: SetStudentCreditsBodyScope;
+  /**
+   * Required when scope is group
+   * @minLength 1
+   */
+  groupName?: string;
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits: number;
+}
+
+export interface SetStudentCreditsResponse {
+  updated: number;
   aiCredits: number;
 }
 

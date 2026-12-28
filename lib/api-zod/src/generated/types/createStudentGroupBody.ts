@@ -17,4 +17,10 @@ export interface CreateStudentGroupBody {
    * @maximum 40
    */
   count: number;
+  /**
+   * AI credits each account starts with
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits?: number;
 }

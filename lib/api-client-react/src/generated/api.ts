@@ -49,6 +49,8 @@ import type {
   PromptTemplate,
   RejectSuggestion200,
   SetRoleBody,
+  SetStudentCreditsBody,
+  SetStudentCreditsResponse,
   StudentAccountInfo,
   StudentAiConfig,
   StudentInfo,
@@ -2584,6 +2586,92 @@ export function useListStudents<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Set AI credits for all accounts of a group or for the whole class
+ */
+export const getSetStudentCreditsUrl = () => {
+  return `/api/admin/student-credits`;
+};
+
+export const setStudentCredits = async (
+  setStudentCreditsBody: SetStudentCreditsBody,
+  options?: RequestInit,
+): Promise<SetStudentCreditsResponse> => {
+  return customFetch<SetStudentCreditsResponse>(getSetStudentCreditsUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(setStudentCreditsBody),
+  });
+};
+
+export const getSetStudentCreditsMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    TError,
+    { data: BodyType<SetStudentCreditsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setStudentCredits>>,
+  TError,
+  { data: BodyType<SetStudentCreditsBody> },
+  TContext
+> => {
+  const mutationKey = ["setStudentCredits"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    { data: BodyType<SetStudentCreditsBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return setStudentCredits(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetStudentCreditsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setStudentCredits>>
+>;
+export type SetStudentCreditsMutationBody = BodyType<SetStudentCreditsBody>;
+export type SetStudentCreditsMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Set AI credits for all accounts of a group or for the whole class
+ */
+export const useSetStudentCredits = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    TError,
+    { data: BodyType<SetStudentCreditsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setStudentCredits>>,
+  TError,
+  { data: BodyType<SetStudentCreditsBody> },
+  TContext
+> => {
+  return useMutation(getSetStudentCreditsMutationOptions(options));
+};
 
 /**
  * @summary Set AI credits for a student
