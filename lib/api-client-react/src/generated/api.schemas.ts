@@ -95,6 +95,11 @@ export interface ProjectFile {
   updatedAt: string;
 }
 
+export interface LibraryFile {
+  filename: string;
+  content: string;
+}
+
 export interface CreateFileBody {
   filename: string;
   content?: string;

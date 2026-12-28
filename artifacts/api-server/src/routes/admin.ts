@@ -7,7 +7,6 @@ import { createSession, SESSION_TTL, STUDENT_SESSION_COOKIE, type SessionData } 
 
 const IS_LOCAL_AUTH = process.env.LOCAL_AUTH === "true";
 const IS_SECURE = process.env.NODE_ENV === "production" && !IS_LOCAL_AUTH;
-const TEACHER_DEMO_ID = "teacher-demo";
 const TEACHER_DEMO_NAME = "Lehrkraft";
 import * as fs from "fs";
 import * as path from "path";
@@ -26,6 +25,7 @@ import {
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
 import { requireAdmin } from "../middlewares/requireAdmin";
+import { syncTeacherLibrary, TEACHER_DEMO_ID } from "../lib/teacher-library";
 import { generateLoginNames } from "../lib/login-names";
 
 const router: IRouter = Router();
@@ -470,7 +470,15 @@ router.post("/admin/demo-workspace/setup", async (req, res): Promise<void> => {
     });
   }
 
-  // Seed a starter file if none exists
+  // Bring in every library program and prompt. If this fails, the workspace still
+  // opens with the files it already has.
+  try {
+    await syncTeacherLibrary();
+  } catch (err) {
+    console.error("[teacher-workspace] library sync failed:", err);
+  }
+
+  // Seed a starter file if the library is empty
   const existingFiles = await db.select().from(filesTable).where(eq(filesTable.userId, TEACHER_DEMO_ID));
   if (existingFiles.length === 0) {
     await db.insert(filesTable).values({

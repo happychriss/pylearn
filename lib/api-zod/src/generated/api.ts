@@ -380,6 +380,33 @@ export const CreateStudentGroupBody = zod.object({
 });
 
 /**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+export const GetTeacherLibraryResponseItem = zod.object({
+  filename: zod.string(),
+  content: zod.string(),
+});
+export const GetTeacherLibraryResponse = zod.array(
+  GetTeacherLibraryResponseItem,
+);
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const ResetTeacherFileParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ResetTeacherFileResponse = zod.object({
+  id: zod.number(),
+  userId: zod.string(),
+  filename: zod.string(),
+  content: zod.string(),
+  createdAt: zod.date(),
+  updatedAt: zod.date(),
+});
+
+/**
  * @summary List all students with online status
  */
 export const ListStudentsResponseItem = zod.object({

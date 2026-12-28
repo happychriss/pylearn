@@ -40,6 +40,7 @@ import type {
   HandleBrowserLoginCallbackParams,
   HealthStatus,
   HelpRequest,
+  LibraryFile,
   ListFilesParams,
   LogoutSuccess,
   MobileTokenExchangeRequest,
@@ -2348,6 +2349,165 @@ export const useCreateStudentGroup = <
   TContext
 > => {
   return useMutation(getCreateStudentGroupMutationOptions(options));
+};
+
+/**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+export const getGetTeacherLibraryUrl = () => {
+  return `/api/teacher-workspace/library`;
+};
+
+export const getTeacherLibrary = async (
+  options?: RequestInit,
+): Promise<LibraryFile[]> => {
+  return customFetch<LibraryFile[]>(getGetTeacherLibraryUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetTeacherLibraryQueryKey = () => {
+  return [`/api/teacher-workspace/library`] as const;
+};
+
+export const getGetTeacherLibraryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTeacherLibrary>>,
+  TError = ErrorType<ErrorEnvelope>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTeacherLibraryQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getTeacherLibrary>>
+  > = ({ signal }) => getTeacherLibrary({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetTeacherLibraryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTeacherLibrary>>
+>;
+export type GetTeacherLibraryQueryError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+
+export function useGetTeacherLibrary<
+  TData = Awaited<ReturnType<typeof getTeacherLibrary>>,
+  TError = ErrorType<ErrorEnvelope>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetTeacherLibraryQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const getResetTeacherFileUrl = (id: number) => {
+  return `/api/teacher-workspace/files/${id}/reset`;
+};
+
+export const resetTeacherFile = async (
+  id: number,
+  options?: RequestInit,
+): Promise<ProjectFile> => {
+  return customFetch<ProjectFile>(getResetTeacherFileUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getResetTeacherFileMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetTeacherFile>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["resetTeacherFile"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return resetTeacherFile(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetTeacherFileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetTeacherFile>>
+>;
+
+export type ResetTeacherFileMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const useResetTeacherFile = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetTeacherFile>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getResetTeacherFileMutationOptions(options));
 };
 
 /**

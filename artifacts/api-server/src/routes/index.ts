@@ -10,6 +10,7 @@ import adventureRouter from "./adventure";
 import programsRouter from "./programs";
 import promptsRouter from "./prompts";
 import cheatsheetsRouter from "./cheatsheets";
+import teacherWorkspaceRouter from "./teacher-workspace";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(adventureRouter);
 router.use(programsRouter);
 router.use(promptsRouter);
 router.use(cheatsheetsRouter);
+router.use(teacherWorkspaceRouter);
 
 export default router;

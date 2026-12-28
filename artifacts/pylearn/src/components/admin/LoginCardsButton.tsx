@@ -3,14 +3,12 @@ import { Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { useTranslation } from '@/lib/i18n';
-import type { StudentGroup } from '@/lib/student-groups';
-
-// The teacher's own demo account is not a student and gets no card.
-const TEACHER_DEMO_ID = 'teacher-demo';
+import { TEACHER_DEMO_ID, type StudentGroup } from '@/lib/student-groups';
 
 export function LoginCardsButton({ group }: { group: StudentGroup }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
+  // The teacher's own account is not a student and gets no card.
   const cards = group.accounts.filter(a => a.id !== TEACHER_DEMO_ID);
   if (cards.length === 0) return null;
 

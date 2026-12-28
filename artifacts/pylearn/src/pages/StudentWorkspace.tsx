@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@workspace/auth-web';
 import { setSessionType } from '@/lib/session-type';
 
@@ -11,7 +12,7 @@ import { AiChatPanel } from '@/components/workspace/AiChatPanel';
 import { AiPrivacyCheck } from '@/components/workspace/AiPrivacyCheck';
 import { Terminal } from '@/components/workspace/Terminal';
 import { OutputPanel } from '@/components/workspace/OutputPanel';
-import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
+import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, useGetTeacherLibrary, useResetTeacherFile, getGetTeacherLibraryQueryKey, type ProjectFile, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
 import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2 } from 'lucide-react';
@@ -42,6 +43,9 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const { data: files } = useListFiles({}, { query: { queryKey: getListFilesQueryKey({}), enabled: isAuthenticated, refetchInterval: 5000 } });
   const { data: aiConfig, refetch: refetchAiConfig } = useGetStudentAiConfig({ query: { queryKey: getGetStudentAiConfigQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
   const { data: activeSheets = [], refetch: refetchSheets } = useListActiveCheatSheets({ query: { queryKey: getListActiveCheatSheetsQueryKey(), enabled: isAuthenticated, refetchInterval: 60000, staleTime: 0, refetchIntervalInBackground: true } });
+  const { data: library } = useGetTeacherLibrary({ query: { queryKey: getGetTeacherLibraryQueryKey(), enabled: isAuthenticated && !!isTeacherDemo } });
+  const resetFile = useResetTeacherFile();
+  const queryClient = useQueryClient();
   const updateFile = useUpdateFile();
   const helpReq = useCreateHelpRequest();
 
@@ -101,6 +105,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   // fileId + content stashed in refs so the autosave closure always reads the latest values
   const autosaveFileId = useRef<number | null>(null);
   const autosaveContent = useRef<string>('');
+  const lastSaveRef = useRef<Promise<unknown>>(Promise.resolve());
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   // Track browser fullscreen state (ESC key or other exit paths)
@@ -249,9 +254,26 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     window.addEventListener('mouseup', onUp);
   };
 
+  /** Teacher workspace: put the library text back into one file. */
+  const handleResetFile = async (file: ProjectFile) => {
+    try {
+      // A pending or running autosave of this file must not bring the old text back.
+      if (autosaveFileId.current === file.id && autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      await lastSaveRef.current;
+      const updated = await resetFile.mutateAsync({ id: file.id });
+      await queryClient.cancelQueries({ queryKey: getListFilesQueryKey({}) });
+      queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), old => old?.map(f => f.id === file.id ? updated : f));
+      updateOpenFileContent(file.id, updated.content);
+      clearUnsavedContent(file.id);
+      toast({ title: t('sidebar.reset_done'), description: file.filename });
+    } catch {
+      toast({ title: t('ui.error'), description: t('sidebar.reset_error'), variant: 'destructive' });
+    }
+  };
+
   const triggerSave = (fileId: number, content: string, showToast = false) => {
     setSaveStatus('saving');
-    updateFile.mutate({ id: fileId, data: { content } }, {
+    lastSaveRef.current = updateFile.mutateAsync({ id: fileId, data: { content } }, {
       onSuccess: () => {
         // Update openFiles cache BEFORE clearing unsaved changes so EditorPanel
         // doesn't fall back to the stale TanStack Query cache content on re-render.
@@ -263,7 +285,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         if (showToast) toast({ title: t('ui.saved'), description: t('ui.file_saved') });
       },
       onError: () => setSaveStatus('idle'),
-    });
+    }).catch(() => {});
   };
 
   const handleSave = () => {
@@ -528,6 +550,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               <Panel defaultSize={15} minSize={10} maxSize={25}>
                 <Sidebar
                   aiMode="chat"
+                  library={isTeacherDemo ? library : undefined}
+                  onResetFile={handleResetFile}
                   onPromptSelect={(content) => setPendingPrompt(content)}
                 />
               </Panel>
@@ -550,7 +574,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                 {/* Sidebar */}
                 <Panel defaultSize={18} minSize={10} maxSize={25}>
                   <div className="h-full rounded-xl overflow-hidden shadow-sm">
-                    <Sidebar onFileSelect={() => {}} aiMode={aiConfig?.mode} />
+                    <Sidebar
+                      onFileSelect={() => {}}
+                      aiMode={aiConfig?.mode}
+                      library={isTeacherDemo ? library : undefined}
+                      onResetFile={handleResetFile}
+                    />
                   </div>
                 </Panel>
 

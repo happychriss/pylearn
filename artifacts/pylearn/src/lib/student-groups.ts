@@ -1,5 +1,8 @@
 import type { StudentAccountInfo } from '@workspace/api-client-react';
 
+/** The teacher's own workspace account: no student, gets the whole library by itself. */
+export const TEACHER_DEMO_ID = 'teacher-demo';
+
 export interface StudentGroup {
   /** null: accounts that were created one by one */
   name: string | null;

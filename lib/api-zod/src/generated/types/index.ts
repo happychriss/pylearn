@@ -38,6 +38,7 @@ export * from "./handleBrowserLoginCallbackParams";
 export * from "./healthStatus";
 export * from "./helpRequest";
 export * from "./helpRequestStatus";
+export * from "./libraryFile";
 export * from "./listFilesParams";
 export * from "./logoutSuccess";
 export * from "./mobileTokenExchangeRequest";

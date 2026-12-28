@@ -529,6 +529,50 @@ paths:
                 properties:
                   error:
                     type: string
+  /teacher-workspace/library:
+    get:
+      tags: [files]
+      operationId: getTeacherLibrary
+      summary: Library programs and prompts as workspace files (teacher workspace only)
+      responses:
+        '200':
+          description: Current library text per file name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LibraryFile'
+        '403':
+          description: Not the teacher workspace account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /teacher-workspace/files/{id}/reset:
+    post:
+      tags: [files]
+      operationId: resetTeacherFile
+      summary: Put the current library text back into a teacher workspace file
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: File with the library text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFile'
+        '404':
+          description: The library has no file with this name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /admin/class-roster:
     get:
       tags: [admin]
@@ -946,6 +990,14 @@ components:
         updatedAt:
           type: string
           format: date-time
+    LibraryFile:
+      type: object
+      required: [filename, content]
+      properties:
+        filename:
+          type: string
+        content:
+          type: string
     CreateFileBody:
       type: object
       required: [filename]

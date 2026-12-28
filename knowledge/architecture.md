@@ -83,8 +83,10 @@ The admin panel has a **"My Workspace"** tab (7th tab) that gives the teacher a 
 **The `teacher-demo` account:**
 - Fixed id: `teacher-demo`, display name: `Teacher`, role: `student`
 - 999 AI credits (effectively unlimited for demos)
-- Appears in the Students tab and program-assign dropdowns — teacher can assign demo programs to themselves
-- Starter file: `demo.py`
+- Appears in the Students tab, but not in the assign menu (it gets the library by itself)
+- Starter file: `demo.py`, only if the library is empty
+
+**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, `zeigen_`/`show_` prefix, library) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
 
 **Session type switching:** `TeacherDemoWorkspace` calls `setSessionType('admin')` for the setup fetch, then `StudentWorkspace` calls `setSessionType('student')` — all subsequent API calls use the `sid_student` cookie and operate as the `teacher-demo` user. `setSessionType` now also notifies the WebSocket layer (`onSessionTypeChange`), which drops and reopens the socket so it **re-authenticates as the new identity** (the socket previously stayed authenticated as the original `admin` connection). The drop is deferred to a macrotask so it never runs during React render.
 

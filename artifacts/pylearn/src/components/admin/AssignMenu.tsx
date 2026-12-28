@@ -7,7 +7,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { useTranslation } from '@/lib/i18n';
-import { groupAccounts } from '@/lib/student-groups';
+import { groupAccounts, TEACHER_DEMO_ID } from '@/lib/student-groups';
 
 interface AssignMenuProps {
   kind: 'programs' | 'prompts';
@@ -16,9 +16,10 @@ interface AssignMenuProps {
 }
 
 /** Assigns a program or prompt to the whole class, a group or a single student. */
-export function AssignMenu({ kind, id, accounts }: AssignMenuProps) {
+export function AssignMenu({ kind, id, accounts: allAccounts }: AssignMenuProps) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
+  const accounts = allAccounts.filter(a => a.id !== TEACHER_DEMO_ID);
   const groups = groupAccounts(accounts);
 
   const assign = async (targets: StudentAccountInfo[]) => {
