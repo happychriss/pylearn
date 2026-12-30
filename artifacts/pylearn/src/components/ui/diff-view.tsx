@@ -9,7 +9,6 @@ interface DiffViewProps {
   currentCode: string;
   onAccept: () => void;
   onReject: () => void;
-  isApplying?: boolean;
 }
 
 // --- LCS diff ----------------------------------------------------------------
@@ -98,7 +97,7 @@ function computeDiff(oldContent: string, newContent: string): DiffLine[] {
 
 // --- Component ---------------------------------------------------------------
 
-export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplying }: DiffViewProps) {
+export function DiffView({ suggestion, currentCode, onAccept, onReject }: DiffViewProps) {
   const diffLines = computeDiff(currentCode, suggestion.newContent);
   const hasChanges = diffLines.some(l => l.type !== 'same' && l.type !== 'hunk');
 
@@ -158,7 +157,6 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
           size="sm"
           className="text-destructive hover:text-destructive hover:bg-destructive/10"
           onClick={onReject}
-          disabled={isApplying}
         >
           <X className="w-4 h-4 mr-1" /> {t('ui.reject')}
         </Button>
@@ -166,9 +164,8 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
           size="sm"
           className="bg-primary hover:bg-primary/90 text-primary-foreground"
           onClick={onAccept}
-          disabled={isApplying}
         >
-          <Check className="w-4 h-4 mr-1" /> {isApplying ? t('ui.applying') : t('ui.accept')}
+          <Check className="w-4 h-4 mr-1" /> {t('ui.accept')}
         </Button>
       </div>
     </div>

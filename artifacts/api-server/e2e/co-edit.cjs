@@ -82,7 +82,7 @@ const LINES = ['alpha', 'bravo', 'charlie', 'delta', 'echo'];
 const program = (n) => LINES.map((l) => `# ${l}${n} `).join('\n') + `\nprint("run${n}")\n`;
 
 async function newStudent() {
-  const res = await api('/admin/student-groups', { admin: teacherSid }, { name: `coedit-${Date.now()}-${Math.random()}`, count: 1, aiCredits: 0 });
+  const res = await api('/admin/student-groups', { admin: teacherSid }, { name: `coedit-${Date.now()}-${Math.random()}`, count: 1, aiCredits: 5 });
   const kid = (await res.json()).students[0];
   const login = await fetch(`${BASE}/api/auth/student-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName: kid.displayName, pin: kid.pin }) });
   const sid = cookieOf(login, 'sid_student');
@@ -316,6 +316,60 @@ const scenarios = {
     await api('/ai/suggestion/accept', { student: kid.sid }, { fileId: kid.files[0].id, newContent: `${now}print("vorschlag")\n`, lineStart: null, lineEnd: null });
     await typing;
     await expectSame(kid, 1, [t, s], ['print("vorschlag")', 'TTT']);
+  },
+  async 'accepted AI suggestion: right file, keeps typing, Undo works'({ kid, both }) {
+    const [t, s] = await both();
+    // The browser believes the AI is on; its answer comes from here.
+    const line = 'print("vorschlag")';
+    await s.page.route('**/api/ai/student-config', (r) => r.fulfill({ json: { mode: 'agent' } }));
+    await s.page.route('**/api/ai/chat', async (r) => {
+      const { fileContext } = r.request().postDataJSON();
+      await sleep(1000);
+      const event = { type: 'suggestion', cleanText: 'Hier', suggestion: { file: 'prog1.py', newContent: fileContext + line + '\n', explanation: 'x' } };
+      await r.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(event)}\n\n` });
+    });
+    await s.page.evaluate((id) => { const d = new Date(); localStorage.setItem(`pylearn-ai-privacy-check:${id}`, `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`); }, kid.id);
+    await s.page.reload();
+    await s.page.locator('.view-line').first().waitFor();
+    await s.page.getByPlaceholder('Stell eine Frage…').fill('Hilfe');
+    await s.page.keyboard.press('Enter');
+    await s.cursorTo('delta1'); await s.type(run(10, 'S'), 10);
+    await t.cursorTo('alpha1');
+    const typing = t.type(run(60, 'T'), 40);
+    await s.pick(2);
+    await s.page.getByRole('button', { name: 'Übernehmen' }).click();
+    await typing;
+    await expectSame(kid, 1, [t, s], [line, run(10, 'S'), run(60, 'T')]);
+    if (await saved(kid, 2) !== program(2)) throw new Error('the suggestion went into the wrong file');
+    await s.cursorTo('echo1'); await s.page.keyboard.press('Control+Z');
+    await expectSame(kid, 1, [t, s], [run(10, 'S'), run(60, 'T')]);
+    if ((await s.text()).includes(line)) throw new Error('Undo did not take the suggestion back');
+  },
+  async 'typing in another file survives a reload while offline'({ kid, both }) {
+    const [t, s] = await both();
+    await s.pick(3); await s.cursorTo('alpha3');
+    s.link.cut();
+    await s.type(run(20, 'S'), 5);
+    await sleep(700);
+    s.link.restore();
+    await s.page.reload(); // shows program 1 again
+    await s.page.locator('.view-line').first().waitFor();
+    await t.pick(3);
+    await expectSame(kid, 3, [t], [run(20, 'S')]);
+  },
+  async 'nothing stays on the laptop after logout'({ kid, both }) {
+    const [, s] = await both();
+    await s.cursorTo('alpha1');
+    s.link.latency = 2500; // too slow to deliver before the logout
+    await s.type(run(20, 'S'), 5);
+    await sleep(700);
+    const drafts = () => s.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('pylearn-draft')).length);
+    if (!await drafts()) throw new Error('the test is too fast, there was no draft');
+    await s.page.locator('header button[title="Abmelden"]').click();
+    await sleep(3500);
+    s.link.latency = LATENCY;
+    await s.page.waitForURL((u) => u.pathname === '/', { timeout: 20_000 });
+    if (await drafts()) throw new Error('a draft was left behind');
   },
   async 'deleting a file the teacher has open'({ kid, both }) {
     const [t, s] = await both();

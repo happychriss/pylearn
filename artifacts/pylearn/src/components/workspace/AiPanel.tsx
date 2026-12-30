@@ -1,18 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useWorkspaceStore } from '@/store/workspace';
-import { useChatStream, type StreamingMessage, type ParsedSuggestion } from '@/hooks/use-chat-stream';
+import { useChatStream, type StreamingMessage } from '@/hooks/use-chat-stream';
 import { DiffView } from '../ui/diff-view';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Send, Bot, User, Sparkles, Copy, Check } from 'lucide-react';
-import { useAcceptSuggestion, useRejectSuggestion, getListFilesQueryKey, type ProjectFile } from '@workspace/api-client-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useRejectSuggestion } from '@workspace/api-client-react';
+import { merge3 } from '@workspace/collab';
+import type { SharedFiles } from '@/lib/shared-files';
 import { ScrollArea } from '../ui/scroll-area';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import { useTranslation } from '@/lib/i18n';
 
 interface AiPanelProps {
+  shared: SharedFiles | null;
   /** Remaining AI credits; omitted in the teacher view, where credits do not apply. */
   credits?: number;
   mode?: string;
@@ -34,16 +36,14 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
+export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   const { messages, sendMessage, isStreaming, removeSuggestion } = useChatStream();
   const noCredits = credits !== undefined && credits <= 0;
-  const { activeFileId, openFiles, liveText } = useWorkspaceStore();
+  const { activeFileId, openFiles, liveText, setActiveFile } = useWorkspaceStore();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const acceptSuggestion = useAcceptSuggestion();
   const rejectSuggestion = useRejectSuggestion();
-  const queryClient = useQueryClient();
 
   const activeFile = openFiles.find(f => f.id === activeFileId);
   const currentCode = activeFileId ? (liveText[activeFileId] ?? activeFile?.content ?? '') : '';
@@ -57,32 +57,29 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isStreaming || noCredits) return;
-    sendMessage(input, currentCode, activeFile?.filename);
+    sendMessage(input, currentCode, activeFile?.filename, activeFile?.id);
     setInput('');
     onCreditUsed?.();
   };
 
-  const handleAccept = (messageId: string, suggestion: ParsedSuggestion) => {
-    if (!activeFileId) return;
-    
-    acceptSuggestion.mutate(
-      { data: {
-        fileId: activeFileId,
-        newContent: suggestion.newContent,
-        lineStart: null,
-        lineEnd: null,
-      } },
-      {
-        onSuccess: (updatedFile) => {
-          // The server put the suggestion into the shared file, so the editor already has it.
-          // The file list only refetches every few seconds: patch it for files that are not open.
-          queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), (old) =>
-            old?.map(f => f.id === activeFileId ? { ...f, content: updatedFile.content } : f)
-          );
-          removeSuggestion(messageId);
-        },
-      }
-    );
+  /** The file with the suggestion in it. Whatever was typed since the question stays. */
+  const withSuggestion = ({ about, suggestion }: StreamingMessage): { current: string; next: string } | null => {
+    if (!about || !suggestion) return null;
+    const current = liveText[about.fileId];
+    if (current === undefined) return null; // deleted meanwhile
+    return { current, next: merge3(about.code, current, suggestion.newContent.replace(/\r\n?/g, '\n')) };
+  };
+
+  const handleAccept = (msg: StreamingMessage) => {
+    const change = withSuggestion(msg);
+    const file = msg.about && shared?.get(msg.about.fileId);
+    if (!change || !file) return;
+    // The question may have been about another file than the one on the screen now.
+    setActiveFile(file.fileId);
+    // Like own typing: works offline, everyone sees it at once, and Undo takes it back.
+    file.session.replace(change.next);
+    file.session.save();
+    removeSuggestion(msg.id);
   };
 
   const handleReject = (messageId: string) => {
@@ -126,6 +123,7 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
                 const markerIdx = isStreamingThis ? msg.content.indexOf('---SUGGESTION---') : -1;
                 const visibleContent = markerIdx !== -1 ? msg.content.slice(0, markerIdx).trim() : msg.content;
                 const isThinking = isStreamingThis && markerIdx !== -1;
+                const change = withSuggestion(msg);
 
                 return (
                 <motion.div
@@ -176,13 +174,12 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
                       </div>
                     )}
                     
-                    {msg.suggestion && (
+                    {change && (
                       <DiffView 
-                        suggestion={msg.suggestion}
-                        currentCode={currentCode}
-                        onAccept={() => handleAccept(msg.id, msg.suggestion!)}
+                        suggestion={{ ...msg.suggestion!, newContent: change.next }}
+                        currentCode={change.current}
+                        onAccept={() => handleAccept(msg)}
                         onReject={() => handleReject(msg.id)}
-                        isApplying={acceptSuggestion.isPending}
                       />
                     )}
                   </div>

@@ -45,6 +45,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) =
 class World {
   db = new Map<number, { userId: string; content: string; sync?: SyncState }>();
   failSaves = false;
+  name = "";
   hub: CollabHub;
   people: Person[] = [];
   constructor(public random: () => number, content: string) {
@@ -154,7 +155,7 @@ class Person {
       // After a reload the fresh page needs a moment to show everything that was typed.
       await this.world.pass(1_500);
       for (let i = 0; !this.editor.includes(typed); i++) {
-        if (i > 20) throw new Error(`"${typed}" is gone after a reload:\n${this.editor}`);
+        if (i > 20) throw new Error(`${this.world.name}: "${typed}" is gone after a reload:\n${this.editor}`);
         await this.world.pass(500);
       }
       at = this.editor.indexOf(typed) + typed.length;
@@ -266,6 +267,104 @@ test("while the database is down nothing is lost, and it is saved later", async 
   });
 });
 
+test("text changed directly in the database is taken over once, also after a crash", async () => {
+  await inWorld(7, async (w) => {
+    const kid = new Person(w);
+    kid.connect();
+    await w.pass(500);
+    w.db.get(1)!.content += "# library\n";
+    await w.hub.refresh("kid");
+    await w.pass(300);
+    await w.restart(true);
+    kid.connect();
+    await kid.type("mehr", "# bravo ");
+    await assertSame(w, ["# library", "mehr"], "refresh, then crash");
+    // The same while the server is off.
+    await w.restart(true);
+    w.db.get(1)!.content += "# offline\n";
+    kid.connect();
+    await w.pass(1_000);
+    await w.restart(true);
+    kid.connect();
+    await assertSame(w, ["# library", "# offline"], "changed while off");
+  });
+});
+
+test("taking over a change from the database never undoes typing that is being saved", async () => {
+  await inWorld(8, async (w) => {
+    const kid = new Person(w);
+    kid.connect();
+    await w.pass(500);
+    const { store } = w.hub as unknown as { store: DocStore };
+    const load = store.load;
+    // The database answers slowly, with the text from before the save.
+    store.load = async (id) => { const row = await load(id); await new Promise((r) => setTimeout(r, 3_000)); store.load = load; return row; };
+    const refresh = w.hub.refresh("kid");
+    await kid.type("neu", "# alpha ");
+    await w.pass(5_000);
+    await refresh;
+    await assertSame(w, ["neu"], "refresh during a save");
+  });
+});
+
+test("one browser with a gap does not disturb the others", async () => {
+  await inWorld(9, async (w) => {
+    const [kid, broken] = [new Person(w), new Person(w, "t", "admin")];
+    kid.connect(); broken.connect();
+    await w.pass(1_000);
+    // The first of two edits never arrives.
+    const update = w.hub.update.bind(w.hub);
+    let lost = 0;
+    w.hub.update = (client, msg) => { if (client.role === "admin" && !lost++) return; update(client, msg); };
+    await broken.type("ab", "# bravo ");
+    await broken.type("cd", "# bravo ab");
+    const errors = mock.method(kid.session, "receive");
+    await kid.type("weiter", "# alpha ");
+    await assertSame(w, ["abcd", "weiter"], "gap");
+    assert.ok(lost > 1);
+    assert.ok(!errors.mock.calls.some((c) => (c.arguments[0] as ServerDocMessage).type === "doc-error"));
+  });
+});
+
+test("an edit that is too big is taken back instead of being sent forever", async () => {
+  mock.method(console, "warn", () => {});
+  await inWorld(10, async (w) => {
+    mock.method(console, "warn", () => {});
+    const [kid, teacher] = [new Person(w), new Person(w, "t", "admin")];
+    kid.connect(); teacher.connect();
+    await w.pass(1_000);
+    await kid.type("vorher", "# alpha ");
+    await w.pass(1_000);
+    for (const [size, name] of [[1_100_000, "refused by the server"], [1_600_000, "refused by the browser"]] as const) {
+      const at = kid.editor.length;
+      kid.editor += "x".repeat(size);
+      kid.session.edit([{ from: at, to: at, insert: "x".repeat(size) }]);
+      await w.pass(3_000);
+      assert.equal(kid.editor.length, at, name);
+    }
+    await kid.type("nachher", "# bravo ");
+    await assertSame(w, ["vorher", "nachher"], "too big");
+  });
+});
+
+test("an accepted AI suggestion is one step that undo takes back", async () => {
+  await inWorld(11, async (w) => {
+    const [kid, teacher] = [new Person(w), new Person(w, "t", "admin")];
+    kid.connect(); teacher.connect();
+    await w.pass(500);
+    await kid.type("davor", "# alpha ");
+    const asked = kid.session.text;
+    await teacher.type("lehrer", "# charlie ");
+    kid.session.replace(merge3(asked, kid.session.text, asked + "print(1)\n"));
+    await kid.type("danach", "# bravo ");
+    await assertSame(w, ["davor", "lehrer", "danach", "print(1)"], "accepted");
+    kid.session.undo();
+    kid.session.undo();
+    await assertSame(w, ["davor", "lehrer"], "undone");
+    assert.ok(!w.db.get(1)!.content.includes("print(1)"));
+  });
+});
+
 // Random typing with random connection losses, reloads, restarts and crashes.
 // More seeds: PYLEARN_FUZZ=1000 pnpm --filter @workspace/api-server test
 const SEEDS = Number(process.env.PYLEARN_FUZZ ?? 40);
@@ -273,6 +372,7 @@ for (const crash of [false, true]) {
   test(`random co-editing on a bad network ends in the same text everywhere (${crash ? "crashes" : "restarts"}, ${SEEDS} runs)`, async () => {
     for (let seed = 1; seed <= SEEDS; seed++) {
       await inWorld(seed, async (w) => {
+        w.name = `seed ${seed}`;
         const people = [new Person(w), new Person(w, "t", "admin"), new Person(w)];
         people.forEach((p) => p.connect());
         const words: string[] = [];

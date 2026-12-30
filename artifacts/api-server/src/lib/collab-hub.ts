@@ -35,9 +35,12 @@ interface Entry {
   epoch: string;
   doc: Y.Doc;
   ytext: Y.Text;
-  clients: Set<DocClient>;
+  /** Everyone who has the file open, and the number of the last update that arrived from them. */
+  clients: Map<DocClient, number>;
   /** What the database has. */
   saved: string;
+  /** Save even if the text is the same. */
+  historyChanged: boolean;
   saving: Promise<void> | null;
   timer: ReturnType<typeof setTimeout> | null;
   dirtySince: number;
@@ -106,7 +109,7 @@ export class CollabHub {
     if (!reset && typeof msg.sv === "string") {
       try { sv = fromBase64(msg.sv); } catch { /* send everything */ }
     }
-    entry.clients.add(client);
+    if (!entry.clients.has(client)) entry.clients.set(client, 0);
     entry.lastUsed = Date.now();
     client.send({
       type: "doc-state", fileId, req, epoch: entry.epoch, reset,
@@ -126,6 +129,7 @@ export class CollabHub {
     }
     if (entry.ytext.length + msg.update.length * 0.75 > MAX_SHARED_CHARS * 2) {
       console.warn("[collab] file too big, edit refused", fileId);
+      client.send({ type: "doc-error", fileId, reason: "too-big" });
       return;
     }
     try {
@@ -136,12 +140,18 @@ export class CollabHub {
       return;
     }
     entry.lastUsed = Date.now();
-    // An earlier update got lost: ask for a complete exchange instead of waiting for it.
-    if (entry.doc.store.pendingStructs || entry.doc.store.pendingDs) {
+    // An earlier update of this browser got lost: ask it for a complete exchange. Do not keep the
+    // piece that has to wait, or everyone else's edits would look incomplete too.
+    const { store } = entry.doc;
+    if (store.pendingStructs || store.pendingDs) {
+      store.pendingStructs = null;
+      store.pendingDs = null;
       stale();
       return;
     }
-    client.send({ type: "doc-ack", fileId, epoch: entry.epoch, n: Number(msg.n) });
+    const n = Number(msg.n);
+    entry.clients.set(client, n);
+    client.send({ type: "doc-ack", fileId, epoch: entry.epoch, n, saved: !entry.dirtySince && !entry.saving });
   }
 
   async saveNow(client: DocClient, msg: Record<string, unknown>): Promise<void> {
@@ -178,7 +188,7 @@ export class CollabHub {
     const entry = this.entries.get(fileId);
     if (!entry) return;
     this.discard(entry);
-    for (const client of entry.clients) {
+    for (const client of entry.clients.keys()) {
       this.wanted.get(client)?.delete(fileId);
       client.send({ type: "doc-error", fileId, reason: "gone" });
     }
@@ -187,13 +197,23 @@ export class CollabHub {
   /** Someone changed this user's files directly in the database: take that over. */
   async refresh(userId: string): Promise<void> {
     await Promise.all([...this.entries.values()].filter((e) => e.userId === userId).map(async (entry) => {
-      const row = await this.store.load(entry.fileId);
-      if (!row) { this.remove(entry.fileId); return; }
-      const content = normalize(row.content);
-      if (content === entry.saved || entry.saving) return;
-      const base = entry.saved;
-      entry.saved = content;
-      applyText(entry.ytext, merge3(base, entry.ytext.toString(), content), "server");
+      for (;;) {
+        while (entry.saving) await entry.saving;
+        const base = entry.saved;
+        const row = await this.store.load(entry.fileId);
+        if (this.entries.get(entry.fileId) !== entry) return;
+        if (!row) { this.remove(entry.fileId); return; }
+        // Saved meanwhile: what was read is already old, look again.
+        if (entry.saving || entry.saved !== base) continue;
+        const content = normalize(row.content);
+        if (content === base) return;
+        entry.saved = content;
+        // The browsers get this change now. A restarted server must know it too, or it would add it again.
+        entry.historyChanged = true;
+        applyText(entry.ytext, merge3(base, entry.ytext.toString(), content), "server");
+        await this.save(entry);
+        return;
+      }
     }));
   }
 
@@ -222,7 +242,9 @@ export class CollabHub {
         .then(async (row) => {
           if (!row) return null;
           const entry = this.create(fileId, row.userId, normalize(row.content), row.sync);
-          if (entry.epoch !== row.sync?.epoch) await this.store.saveSync(fileId, this.syncState(entry));
+          // New history, or one that just took over a change made directly in the database.
+          const sync = this.syncState(entry);
+          if (sync.epoch !== row.sync?.epoch || sync.state !== row.sync.state) await this.store.saveSync(fileId, sync);
           this.entries.set(fileId, entry);
           return entry;
         })
@@ -247,12 +269,12 @@ export class CollabHub {
     // A new document, or the file was changed directly in the database.
     applyText(ytext, content);
     const entry: Entry = {
-      fileId, userId, epoch, doc, ytext, clients: new Set(),
-      saved: content, saving: null, timer: null, dirtySince: 0, failures: 0, lastUsed: Date.now(),
+      fileId, userId, epoch, doc, ytext, clients: new Map(),
+      saved: content, historyChanged: false, saving: null, timer: null, dirtySince: 0, failures: 0, lastUsed: Date.now(),
     };
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       const msg: ServerDocMessage = { type: "doc-update", fileId, epoch: entry.epoch, update: toBase64(update) };
-      for (const client of entry.clients) if (client !== origin) client.send(msg);
+      for (const client of entry.clients.keys()) if (client !== origin) client.send(msg);
       this.scheduleSave(entry);
     });
     return entry;
@@ -285,7 +307,14 @@ export class CollabHub {
     if (this.entries.get(entry.fileId) !== entry) return;
     const text = entry.ytext.toString();
     entry.dirtySince = 0;
-    if (text === entry.saved) return;
+    const arrived = new Map(entry.clients);
+    const tell = () => {
+      for (const client of entry.clients.keys()) {
+        client.send({ type: "doc-saved", fileId: entry.fileId, epoch: entry.epoch, text, n: arrived.get(client) ?? 0 });
+      }
+    };
+    if (text === entry.saved && !entry.historyChanged) { tell(); return; }
+    entry.historyChanged = false;
     entry.saving = (async () => {
       try {
         // Postgres cannot store NUL characters; one pasted by accident must not block saving forever.
@@ -293,11 +322,11 @@ export class CollabHub {
         entry.failures = 0;
         if (!exists) { this.remove(entry.fileId); return; }
         entry.saved = text;
-        const msg: ServerDocMessage = { type: "doc-saved", fileId: entry.fileId, epoch: entry.epoch, text };
-        for (const client of entry.clients) client.send(msg);
+        tell();
         this.opts.onSaved?.({ fileId: entry.fileId, userId: entry.userId });
       } catch (err) {
         entry.failures++;
+        entry.historyChanged = true;
         console.error("[collab] saving file", entry.fileId, "failed:", err instanceof Error ? err.message : err);
         if (this.entries.get(entry.fileId) === entry) this.scheduleSave(entry, Math.min(1_000 * 2 ** entry.failures, 15_000));
       }

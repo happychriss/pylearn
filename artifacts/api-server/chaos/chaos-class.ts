@@ -177,6 +177,7 @@ class Tab {
 }
 
 // ── Typing in a shared file ──────────────────────────────────────────────────
+const SHARED_TEXT = "# kid \n# teacher \n";
 function shareFile(file: { id: number; content: string }, send: (m: Record<string, unknown>) => boolean): DocSession {
   const doc = new DocSession({ fileId: file.id, content: file.content, send: (m) => send(m) });
   doc.open();
@@ -187,8 +188,10 @@ function shareFile(file: { id: number; content: string }, send: (m: Record<strin
 async function typeWord(doc: DocSession, words: string[], who: string) {
   const word = `[${who}${words.length}abcdefgh]`;
   words.push(word);
-  // Never inside another word: only at the start or the end.
-  let at = rand() < 0.5 ? 2 : doc.text.length;
+  // Everyone at the start or end of their own line: at the same spot, a word can end up inside another one.
+  const line = doc.text.indexOf(`# ${who}`) + `# ${who} `.length;
+  const end = doc.text.indexOf("\n", line);
+  let at = rand() < 0.5 ? line : end;
   for (const ch of word) {
     doc.edit([{ from: at, to: at, insert: ch }]);
     const next = doc.mark(at + 1);
@@ -251,7 +254,7 @@ class Kid {
     const file = await (await fetch(`${BASE}/api/files`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: `sid_student=${this.sid}`, "x-session-type": "student" },
-      body: JSON.stringify({ filename: "texte.py", content: "# " }),
+      body: JSON.stringify({ filename: "texte.py", content: SHARED_TEXT }),
     })).json() as { id: number; content: string };
     this.fileId = file.id;
     this.doc = shareFile(file, (m) => this.tab.send(m));
@@ -518,7 +521,7 @@ async function main() {
     if (m.type.startsWith("doc-")) teacherDocs.get(m.fileId as number)?.doc.receive(m as unknown as ServerDocMessage);
   });
   for (const k of kids) {
-    const doc = shareFile({ id: k.fileId, content: "# " }, (m) => { teacher.send(JSON.stringify(m)); return true; });
+    const doc = shareFile({ id: k.fileId, content: SHARED_TEXT }, (m) => { teacher.send(JSON.stringify(m)); return true; });
     teacherDocs.set(k.fileId, { doc, words: [] });
   }
   const coEdit = async () => {
@@ -549,8 +552,11 @@ async function main() {
   for (const k of kids) {
     const t = teacherDocs.get(k.fileId)!;
     const row = await (await fetch(`${BASE}/api/files/${k.fileId}`, { headers: { cookie: `sid=${teacherSid}`, "x-session-type": "admin" } })).json() as { content: string };
-    const complete = [...k.words, ...t.words].every((w) => row.content.split(w).length === 2);
-    if (row.content !== k.doc!.text || row.content !== t.doc.text || !complete) textsWrong++;
+    const bad = [...k.words, ...t.words].filter((w) => row.content.split(w).length !== 2);
+    if (row.content !== k.doc!.text || row.content !== t.doc.text || bad.length) {
+      textsWrong++;
+      console.log(`Program of ${k.name} (${k.persona}): same for kid ${row.content === k.doc!.text}, same for teacher ${row.content === t.doc.text}, broken words ${JSON.stringify(bad)}\n${row.content}`);
+    }
     k.doc!.close();
     t.doc.close();
   }

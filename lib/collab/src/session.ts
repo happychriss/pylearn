@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { fromBase64, toBase64 } from "lib0/buffer";
 import { applyText, merge3, textEdits, type TextEdit } from "./text";
-import type { ClientDocMessage, ServerDocMessage } from "./protocol";
+import { MAX_UPDATE_CHARS, type ClientDocMessage, type ServerDocMessage } from "./protocol";
 
 const REMOTE = "remote";
 const LOCAL = "local";
@@ -13,7 +13,7 @@ const FLUSH_MS = 50;
 const ACK_TIMEOUT_MS = 5_000;
 const RETRY_MS = 1_500;
 
-/** Everything needed to go on after the page was closed before the server had all edits. */
+/** Everything needed to go on after the page was closed before all edits were in the database. */
 export interface Draft {
   epoch: string | null;
   state: string;
@@ -37,6 +37,8 @@ export interface SessionOptions {
   /** Text, saved state or connection changed. */
   onChange?: () => void;
   onGone?: () => void;
+  /** The file got too big: what the server does not have yet is taken back. */
+  onTooBig?: () => void;
 }
 
 /**
@@ -56,9 +58,14 @@ export class DocSession {
   private savedText: string;
   /** True while there are edits the server has not confirmed. */
   private undelivered = false;
+  /** True while there are edits that are not in the database: if the server crashes now, only this browser has them. */
+  private atRisk = false;
+  /** Take the server's text as it is with the next answer. */
+  private discardMine = false;
   private marks = new Set<{ pos: Y.RelativePosition }>();
   private sent = 0;
   private acked = 0;
+  private savedUpTo = 0;
   private outbox: Uint8Array[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -68,7 +75,7 @@ export class DocSession {
     this.fileId = opts.fileId;
     const { draft } = opts;
     this.savedText = draft?.base ?? opts.content;
-    this.undelivered = !!draft;
+    this.undelivered = this.atRisk = !!draft;
     const doc = new Y.Doc();
     if (draft?.epoch) {
       Y.applyUpdate(doc, fromBase64(draft.state));
@@ -85,9 +92,9 @@ export class DocSession {
   get isSynced(): boolean { return this.synced; }
   /** True once the server knows everything typed here. */
   get isDelivered(): boolean { return !this.undelivered; }
-  /** What to keep if this page is closed now, or null if the server has everything. */
+  /** What to keep if this page is closed now, or null if the database has everything. */
   get draft(): Draft | null {
-    if (!this.undelivered) return null;
+    if (!this.atRisk) return null;
     return { epoch: this.epoch, state: toBase64(Y.encodeStateAsUpdate(this.doc)), base: this.savedText, text: this.text };
   }
 
@@ -99,7 +106,7 @@ export class DocSession {
     this.undoManager = new Y.UndoManager(this.ytext, { trackedOrigins: new Set([LOCAL]) });
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
-      this.undelivered = true;
+      this.undelivered = this.atRisk = true;
       // Not synced: the edit is in the document and goes out with the next doc-state answer.
       if (this.synced) {
         this.outbox.push(update);
@@ -176,6 +183,17 @@ export class DocSession {
     this.opts.onChange?.();
   }
 
+  /** Replace the text in one step that undo takes back on its own (an accepted AI suggestion). */
+  replace(text: string): void {
+    this.opts.beforeEdits?.();
+    this.undoManager.stopCapturing();
+    const edits = textEdits(this.text, text);
+    applyText(this.ytext, text, LOCAL);
+    this.undoManager.stopCapturing();
+    if (edits.length) this.opts.onEdits?.(edits);
+    this.opts.onChange?.();
+  }
+
   undo(): void { this.opts.beforeEdits?.(); this.undoManager.undo(); this.opts.onChange?.(); }
   redo(): void { this.opts.beforeEdits?.(); this.undoManager.redo(); this.opts.onChange?.(); }
 
@@ -211,9 +229,20 @@ export class DocSession {
   }
 
   private sendUpdate(update: Uint8Array): void {
-    const ok = this.opts.send({ type: "doc-update", fileId: this.fileId, epoch: this.epoch!, n: ++this.sent, update: toBase64(update) });
+    const encoded = toBase64(update);
+    if (encoded.length > MAX_UPDATE_CHARS) { this.tooBig(); return; }
+    const ok = this.opts.send({ type: "doc-update", fileId: this.fileId, epoch: this.epoch!, n: ++this.sent, update: encoded });
     if (!ok) { this.disconnected(); return; }
     this.ackTimer ??= setTimeout(() => this.open(), ACK_TIMEOUT_MS);
+  }
+
+  /** Sending it again and again would never work: go back to what the server has. */
+  private tooBig(): void {
+    this.disconnected();
+    this.epoch = null;
+    this.discardMine = true;
+    this.opts.onTooBig?.();
+    this.retryTimer = setTimeout(() => this.open(), 0);
   }
 
   receive(msg: ServerDocMessage): void {
@@ -232,14 +261,18 @@ export class DocSession {
         this.acked = msg.n;
         if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
         if (this.acked < this.sent) this.ackTimer = setTimeout(() => this.open(), ACK_TIMEOUT_MS);
+        if (msg.saved) this.savedUpTo = msg.n;
         this.checkDelivered();
         break;
       case "doc-saved":
         if (msg.epoch !== this.epoch) return;
         this.savedText = msg.text;
+        this.savedUpTo = Math.max(this.savedUpTo, msg.n);
+        this.checkDelivered();
         break;
       case "doc-error":
         if (msg.reason === "gone") this.opts.onGone?.();
+        else if (msg.reason === "too-big") { if (!this.discardMine) this.tooBig(); }
         else if (msg.reason === "stale" || msg.reason === "retry") {
           // Straight away the first time, but never in a tight loop.
           const wait = msg.reason === "stale" && Date.now() - this.openedAt > RETRY_MS ? 0 : RETRY_MS;
@@ -266,18 +299,20 @@ export class DocSession {
       const before = this.text;
       const theirs = doc.getText("t").toString();
       // Without an epoch nothing was ever sent, so the server cannot have any of it.
-      const merge = (mine: string) => merge3(this.savedText, mine, theirs, this.epoch !== null);
+      const merge = (mine: string) => this.discardMine ? theirs : merge3(this.savedText, mine, theirs, this.epoch !== null);
       const merged = merge(before);
       this.opts.beforeEdits?.();
       // Merge once more with a character at each marked place and see where it ends up.
       const places = [...this.marks].map((mark) => {
         const at = this.absolute(mark.pos);
+        if (this.discardMine) return { mark, at };
         return { mark, at: merge(before.slice(0, at) + MARK + before.slice(at)).indexOf(MARK) };
       });
+      this.discardMine = false;
       this.epoch = msg.epoch;
       this.useDoc(doc);
       this.synced = true;
-      this.undelivered = false;
+      this.undelivered = this.atRisk = false;
       applyText(this.ytext, merged, LOCAL);
       for (const { mark, at } of places) mark.pos = this.relative(Math.min(Math.max(at, 0), this.ytext.length));
       const edits = textEdits(before, merged);
@@ -294,7 +329,9 @@ export class DocSession {
   }
 
   private checkDelivered(): void {
-    if (this.synced && this.sent === this.acked && !this.outbox.length) this.undelivered = false;
+    if (!this.synced || this.outbox.length) return;
+    if (this.sent === this.acked) this.undelivered = false;
+    if (this.sent === this.savedUpTo) this.atRisk = false;
   }
 
   private clearTimers(): void {

@@ -11,6 +11,8 @@ export interface ParsedSuggestion {
 export interface StreamingMessage extends ChatMessage {
   id: string;
   suggestion?: ParsedSuggestion;
+  /** The file the question was about, and its text at that moment: the suggestion is a change of exactly that. */
+  about?: { fileId: number; code: string };
 }
 
 interface SseTextEvent {
@@ -39,7 +41,8 @@ export function useChatStream() {
   const sendMessage = async (
     content: string, 
     fileContext?: string, 
-    filename?: string
+    filename?: string,
+    fileId?: number,
   ) => {
     if (sending.current) return;
     sending.current = true;
@@ -50,7 +53,8 @@ export function useChatStream() {
     setIsStreaming(true);
 
     const astMsgId = newMessageId + '-a';
-    setMessages(prev => [...prev, { id: astMsgId, role: 'assistant', content: '' }]);
+    const about = fileId === undefined ? undefined : { fileId, code: fileContext ?? '' };
+    setMessages(prev => [...prev, { id: astMsgId, role: 'assistant', content: '', about }]);
 
     try {
       const response = await fetch('/api/ai/chat', {

@@ -298,7 +298,7 @@ export default function AdminWorkspaceView() {
         {isAiChatOpen && (
           <div className="flex shrink-0">
             <div className="w-[25%] min-w-[250px] max-w-[400px] overflow-hidden rounded-xl shadow-sm">
-              <AiPanel />
+              <AiPanel shared={shared} />
             </div>
           </div>
         )}

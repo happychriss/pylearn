@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ServerDocMessage } from '@workspace/collab';
 import { SharedFiles } from '@/lib/shared-files';
 import { useWebSocket } from '@/hooks/use-websocket';
+import { useWorkspaceStore } from '@/store/workspace';
 
 const MESSAGES = ['doc-state', 'doc-update', 'doc-ack', 'doc-saved', 'doc-error'];
 
@@ -26,6 +27,9 @@ export function useSharedFiles(): SharedFiles | null {
       setShared(null);
     };
   }, [emit, on, onConnect]);
+
+  const openFiles = useWorkspaceStore((s) => s.openFiles);
+  useEffect(() => shared?.recover(openFiles), [shared, openFiles]);
 
   return shared;
 }

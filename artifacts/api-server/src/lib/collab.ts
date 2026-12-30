@@ -1,9 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { db, filesTable, fileSyncStateTable } from "@workspace/db";
+import { HISTORY_MAX_AGE_MS } from "@workspace/collab";
 import { CollabHub, type SyncState } from "./collab-hub";
-
-/** The history is only needed while a lesson runs. After a longer break it starts fresh, so it cannot grow forever. */
-const HISTORY_MAX_AGE_MS = 12 * 60 * 60_000;
 
 let onSaved: (file: { fileId: number; userId: string }) => void = () => {};
 export function onFileSaved(fn: typeof onSaved): void { onSaved = fn; }

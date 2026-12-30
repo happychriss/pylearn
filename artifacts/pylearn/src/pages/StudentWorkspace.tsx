@@ -218,7 +218,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
           </p>
           <Button
             onClick={async () => {
-              forgetDrafts();
+              forgetDrafts(shared);
               await fetch('/api/auth/student-logout', { method: 'POST', credentials: 'include' });
               window.location.href = '/';
             }}
@@ -235,7 +235,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
   const handleLogout = async () => {
     await shared?.deliver();
-    forgetDrafts();
+    forgetDrafts(shared);
     await fetch('/api/auth/student-logout', { method: 'POST', credentials: 'include' });
     window.location.href = '/';
   };
@@ -260,6 +260,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   /** Teacher workspace: put the library text back into one file. */
   const handleResetFile = async (file: ProjectFile) => {
     try {
+      // Typing that arrives after the reset would be added to the library text.
+      if (shared && !await shared.deliver(file.id)) throw new Error('offline');
       const updated = await resetFile.mutateAsync({ id: file.id });
       await queryClient.cancelQueries({ queryKey: getListFilesQueryKey({}) });
       queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), old => old?.map(f => f.id === file.id ? updated : f));
@@ -653,7 +655,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                   onMouseDown={handleAiPanelResizeStart}
                 />
                 <div style={{ width: aiPanelWidth }} className="overflow-hidden rounded-xl shadow-sm">
-                  <AiPanel credits={aiCredits ?? 0} mode={aiConfig?.mode} onCreditUsed={() => refetchProfile()} />
+                  <AiPanel shared={shared} credits={aiCredits ?? 0} mode={aiConfig?.mode} onCreditUsed={() => refetchProfile()} />
                 </div>
               </div>
             )}
