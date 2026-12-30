@@ -176,6 +176,37 @@ const scenarios = {
     await Promise.all([t.type(run(50, 'T')), s.type(run(50, 'S'))]);
     await expectSame(kid, 1, [t, s], [run(50, 'T'), run(50, 'S')]);
   },
+  async 'half a second of delay each way, both type wildly'({ kid, both }) {
+    const [t, s] = await both();
+    t.link.latency = s.link.latency = 500;
+    // Different lines, and measure how long the student waits for the teacher's text.
+    await t.cursorTo('alpha1'); await s.cursorTo('delta1');
+    await sleep(4000);
+    const delays = [];
+    for (let i = 0; i < 6; i++) {
+      await t.type(`Z${i}`, 0);
+      const start = Date.now();
+      await until(async () => (await s.text()).includes(`Z${i}`), 10_000, 20);
+      delays.push(Date.now() - start);
+    }
+    if (process.env.VERBOSE) console.log(`      student sees the teacher's typing after ${delays.join(', ')} ms`);
+    if (Math.max(...delays) > 2_500) throw new Error(`the student waits too long: ${delays.join(', ')} ms`);
+    await Promise.all([t.type(run(150, 'T'), 15), s.type(run(150, 'S'), 15)]);
+    await expectSame(kid, 1, [t, s], [run(150, 'T'), run(150, 'S')], 20_000);
+    // The same place in the same line.
+    await t.cursorTo('charlie1'); await s.cursorTo('charlie1');
+    await Promise.all([t.type(run(80, 'T'), 15), s.type(run(80, 'S'), 15)]);
+    await expectSame(kid, 1, [t, s], [run(80, 'T'), run(80, 'S')], 20_000);
+    if (process.env.VERBOSE) console.log(`      ${(await saved(kid, 1)).split('\n')[2]}`);
+    // Again, with corrections in between and new lines.
+    await t.cursorTo('echo1'); await s.cursorTo('echo1');
+    const messy = async (p, ch) => {
+      for (let i = 0; i < 8; i++) { await p.type(`${ch}${i}wrong`, 15); for (let k = 0; k < 5; k++) await p.page.keyboard.press('Backspace'); await p.type('ok ', 15); }
+    };
+    await Promise.all([messy(t, 'T'), messy(s, 'S')]);
+    await expectSame(kid, 1, [t, s], ['T', 'S'].flatMap((c) => Array.from({ length: 8 }, (_, i) => `${c}${i}ok`)), 20_000);
+    if (process.env.VERBOSE) console.log(`      ${(await saved(kid, 1)).split('\n')[4]}`);
+  },
   async 'student types across autosaves on slow Wi-Fi'({ kid, both }) {
     const [t, s] = await both();
     s.link.latency = 400;

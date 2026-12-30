@@ -31,7 +31,7 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 12. **Example programs.** All programs in `program_templates` run with exit code 0 and render (turtle, charts, HTML, adventure).
 13. **The AI knows PyLearn, per app.** For turtle, adventure, charts, HTML, images and the terminal, a student question gets the right PyLearn commands and no wrong tips (`artifacts/api-server/ai-eval/scenarios.ts`, group `app`).
 14. **The AI answers at the right level.** The same kind of request in each mode: chat explains and writes no program, suggestion gives a hint or a short snippet but never the whole solution, agent proposes a change and explains it (group `level`).
-15. **Editing together.** Teacher and student type at the same time, in the same line, while switching files quickly, during Wi-Fi drops, reloads, a server restart and a crash. Both screens and the database end up with the same text, and no letter is lost or doubled (`e2e/co-edit.cjs`, 23 scenarios). An accepted AI suggestion goes into the file the question was about, and Undo takes it back. Nothing stays in the browser after logout. In the chaos class every student and the teacher type into shared programs too.
+15. **Editing together.** Teacher and student type at the same time, in the same line, while switching files quickly, during Wi-Fi drops, reloads, a server restart and a crash. Both screens and the database end up with the same text, and no letter is lost or doubled (`e2e/co-edit.cjs`, 24 scenarios, one with half a second of delay each way). An accepted AI suggestion goes into the file the question was about, and Undo takes it back. Nothing stays in the browser after logout. In the chaos class every student and the teacher type into shared programs too.
 16. **Any picture from the internet.** Huge photos, GIFs, sideways phone photos, wrong extensions and umlauts in the name end up as small pictures that show in the scene, also when uploaded while the scene is open. Web pages saved as pictures, half downloads, SVG and files above 25 MB are refused with a reason, and the old picture stays (`e2e/image-upload.cjs`, `imageProcessing.test.ts`).
 
 How the AI scenarios are checked: rules without AI (required commands are named; code only uses PyLearn commands that exist in `pylearn.py` and no missing packages; code-length limit per level; in agent mode the proposed program runs with the real library and shows the expected output) plus an AI judge (`gpt-5.4`) that gets the PyLearn reference and the level rules and reports wrong facts, wrong tips and level breaks.
@@ -54,7 +54,7 @@ How the AI scenarios are checked: rules without AI (required commands are named;
 
 | Run | Before (whole file sent on every change) | Shared documents |
 |---|---|---|
-| Co-editing in browsers, 60 ms latency each way | 0 of the 15 scenarios that existed then | 23/23 |
+| Co-editing in browsers, 60 ms latency each way | 0 of the 15 scenarios that existed then | 24/24 |
 | Random typing with drops, reloads, restarts and crashes | not available | 2 x 1500 rounds without a lost or doubled letter |
 | Chaos class, normal mode, 1 min | not available | All pass. 20 shared programs complete, teacher's typing arrives in 11 ms (p95) |
 | Chaos class with attackers, 1 min, sandbox | not available | All pass. 20 shared programs complete, teacher's typing arrives in 16 ms (p95) |
