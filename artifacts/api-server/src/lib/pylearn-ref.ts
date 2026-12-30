@@ -224,7 +224,8 @@ answer = ask("Your name?", color="cyan", size=20)
 
 Sprites: upload a picture (JPG, PNG, WebP or animated GIF) named e.g. \`hero.png\` via the Images panel, then
 reference it by the name shown there (without extension): \`show_sprite("hero", 50, 80)\`.
-Images are stored per account: an image the teacher uploads is not visible to students.
+Pictures the teacher shares are listed under "Bilder für alle" and work the same way, by their name, without uploading
+anything. The student's own picture wins when both have the same name. Other students' pictures cannot be used.
 Without an uploaded image, the sprite is shown as a small box with its name, so an emoji as the name
 (\`show_sprite("🐉", x=200, y=200)\`) is a quick figure without uploading anything
 (the box ignores \`size\`, so the emoji stays small).

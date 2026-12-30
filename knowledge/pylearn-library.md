@@ -164,7 +164,7 @@ hide_sprite("hero")                      # remove a sprite from the scene
 ```
 
 Sprites are pictures (JPG, PNG, WebP, AVIF or animated GIF) uploaded via the Images panel, referenced by the name shown there. Capitals, umlauts, spaces and the extension do not matter: `"Süßer Drache.png"` finds `Suesser_Drache`.
-Images are stored per account (a teacher upload is not visible to students). Without an image the sprite is a small box with its name, so an emoji name (`show_sprite("🐉", x=200, y=200)`) works as a quick figure; the box ignores `size`. `scene()` clears sprites and `say()` messages, so call `say()` after `scene()`.
+Images are stored per account. The teacher can also share pictures with everyone ("Bilder für alle"); they work by name without uploading, and a student's own picture with the same name wins. Without an image the sprite is a small box with its name, so an emoji name (`show_sprite("🐉", x=200, y=200)`) works as a quick figure; the box ignores `size`. `scene()` clears sprites and `say()` messages, so call `say()` after `scene()`.
 `display_image()` needs an image file next to the program; workspace files are text, so in practice it only shows images the program wrote itself.
 
 > **Animation limitation — do not use rapid `move_sprite` loops.**
