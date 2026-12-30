@@ -40,7 +40,8 @@ swap_size_mb = 512
     hard_limit = 200
     soft_limit = 150
 
-  # Lets Fly notice a hung server (not just a crashed one) and restart it.
+  # Lets Fly send traffic only to a server that answers. It does not restart a hung
+  # one: the watchdog inside the server does that (src/lib/watchdog.ts).
   [[http_service.checks]]
     grace_period = "15s"
     interval = "15s"

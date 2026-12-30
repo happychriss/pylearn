@@ -48,7 +48,7 @@ _is_running() {
 _kill_port() {
   # Kill anything on our port using lsof (more reliable than fuser)
   local pids
-  pids=$(lsof -ti "tcp:$PORT" 2>/dev/null || true)
+  pids=$(lsof -ti "tcp:$PORT" -sTCP:LISTEN 2>/dev/null || true)
   if [[ -n "$pids" ]]; then
     echo "$pids" | xargs kill -9 2>/dev/null || true
   fi
@@ -57,7 +57,7 @@ _kill_port() {
 _wait_port_free() {
   # Wait until nothing is listening on PORT (up to 5s)
   for _ in {1..10}; do
-    if ! lsof -ti "tcp:$PORT" > /dev/null 2>&1; then
+    if ! lsof -ti "tcp:$PORT" -sTCP:LISTEN > /dev/null 2>&1; then
       return 0
     fi
     sleep 0.5

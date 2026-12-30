@@ -14,7 +14,7 @@ import type { ChatTurn } from "./ai-prompt";
 export const MODELS = {
   openai: "gpt-5.4-mini",
   anthropic: "claude-sonnet-4-6",
-  gemini: "gemini-2.0-flash",
+  gemini: "gemini-flash-latest",
 } as const;
 
 /** The answer hit the length limit. Thrown so that nobody works with half a program. */

@@ -39,10 +39,13 @@ async function waitOut(page, re, ms) {
   // 1. Login + open workspace
   let t0 = Date.now();
   await page.goto(BASE + '/api/login', { waitUntil: 'load', timeout: 90000 });
-  await page.evaluate(() => fetch('/api/files', {
-    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': 'admin' },
-    body: JSON.stringify({ filename: 'demo.py', content: '' }), // 409 when it is there already
-  }));
+  await page.evaluate(async () => {
+    const post = (path, type, body) => fetch(path, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': type }, body: JSON.stringify(body) });
+    const d = new Date(); // today's AI privacy check is done
+    localStorage.setItem('pylearn-ai-privacy-check:teacher-demo', `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
+    await post('/api/admin/demo-workspace/setup', 'admin', {});
+    await post('/api/files', 'student', { filename: 'demo.py', content: '' }); // 409 when it is there already
+  });
   await page.goto(BASE + '/admin/demo-workspace', { waitUntil: 'load', timeout: 90000 });
   await page.getByText('demo.py').first().click({ timeout: 90000 });
   await page.locator('.monaco-editor').first().waitFor({ timeout: 90000 });

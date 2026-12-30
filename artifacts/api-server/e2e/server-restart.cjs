@@ -11,10 +11,13 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
   await page.goto(BASE + '/api/login');
-  await page.evaluate(() => fetch('/api/files', {
-    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': 'admin' },
-    body: JSON.stringify({ filename: 'demo.py', content: '' }), // 409 when it is there already
-  }));
+  await page.evaluate(async () => {
+    const post = (path, type, body) => fetch(path, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': type }, body: JSON.stringify(body) });
+    const d = new Date(); // today's AI privacy check is done
+    localStorage.setItem('pylearn-ai-privacy-check:teacher-demo', `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
+    await post('/api/admin/demo-workspace/setup', 'admin', {});
+    await post('/api/files', 'student', { filename: 'demo.py', content: '' }); // 409 when it is there already
+  });
   await page.goto(BASE + '/admin/demo-workspace');
   await page.getByText('demo.py').first().click({ timeout: 60000 });
   await page.locator('.monaco-editor').first().click();
@@ -31,11 +34,15 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   await page.getByRole('button', { name: /^Ausführen$/ }).waitFor({ timeout: 60000 });
   console.log('PASS | UI back to Run after restart |', Date.now() - t0, 'ms');
   console.log('terminal tail:', (await out()).split('\n').filter(Boolean).slice(-3).join(' / '));
+  // Another program, so its output cannot be mistaken for what was on the screen before.
+  await page.locator('.monaco-editor').first().click();
+  await page.keyboard.press('Control+A'); await page.keyboard.press('Delete');
+  await page.keyboard.type("print('tock')");
   let ok = false;
   for (let i = 0; i < 30 && !ok; i++) {
     await page.getByRole('button', { name: /^Ausführen$/ }).click().catch(() => {});
     await page.waitForTimeout(2000);
-    ok = /tick 1\b/.test(await out());
+    ok = /tock/.test(await out());
   }
   console.log(ok ? 'PASS' : 'FAIL', '| Run works after restart |', Date.now() - t0, 'ms');
   await page.screenshot({ path: (process.env.OUT || '.') + '/restart.png' });

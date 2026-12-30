@@ -41,10 +41,13 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 |------|------|
 | `ptyManager.ts` | Spawns Python via node-pty inside a sandbox (see Security Notes → Python sandbox); strips `\x00PYLEARN_DISPLAY\x00` markers, emits `display-event`. Guarantees **exactly one** exit event per run and waits briefly after exit so the last output (tracebacks) is not lost. All limits are env-tunable (`PYLEARN_*`) |
 | `display-protocol.ts` | Pure parser for the `\x00PYLEARN_DISPLAY\x00{json}\x00` marker stream (handles markers split across PTY chunks). Extracted from ptyManager so it is unit-tested |
-| `websocket.ts` | WebSocket server; relays terminal I/O and display events browser ↔ PTY. Per-student output/display/exit events go **only to admins viewing that student's room** (`broadcastToAdminsViewing`). The message listener is attached **before** async auth (messages are buffered), so a Run clicked while reconnecting is not lost. Sends `run-state` on connect and `server-restarting` on shutdown. Limits: 2 MB `maxPayload`, per-socket message rate, students may only use their own room, output skipped when a socket's `bufferedAmount` > 1 MB, dead sockets terminated by a ping/pong check, a student's program is stopped 90 s after their last tab disconnects |
+| `websocket.ts` | WebSocket server; relays terminal I/O and display events browser ↔ PTY. Per-student output/display/exit events go **only to admins viewing that student's room** (`broadcastToAdminsViewing`). The message listener is attached **before** async auth (messages are buffered), so a Run clicked while reconnecting is not lost. Sends `run-state` on connect and `server-restarting` on shutdown. Limits: 2 MB `maxPayload`, per-socket message rate, students may only use their own room, output skipped when a socket's `bufferedAmount` > 1 MB, dead sockets terminated by a ping/pong check, a student's program is stopped 90 s after their last tab disconnects. See "Runs" below |
 | `collab-hub.ts` / `collab.ts` | The shared text of every open file, see "Shared Editing". The hub has no DB or WebSocket code, so it is unit-tested; `collab.ts` connects it to the database |
 | `wsState.ts` | In-memory map of active WebSocket connections per user |
 | `auth.ts` | Session auth (DB-backed in `sessionsTable`) + Google OAuth (openid-client) + `LOCAL_AUTH` mode; `cleanupExpiredSessions()` runs hourly |
+| `watchdog.ts` | Production only: a worker thread kills the server when its event loop has been stuck for about 30 s, so that Fly starts it again. Fly's health check alone never restarts a machine |
+| `compressed-assets.ts` | Serves the built frontend gzipped, compressed once and kept in memory. Static files come before the session check, so the page loads without the database |
+| `ai-config.ts` | Reads the one AI settings row (always id 1) |
 | `safety.ts` | Pure input-sanitization helpers (`safeScriptFilename`, `isUnsafePathSegment`, `getSafeReturnTo`); unit-tested |
 | `suggestion-apply.ts` | Pure AI-suggestion apply logic (`findMatch`, `applyChanges`); extracted from `routes/ai.ts` for testing |
 | `adventureStorage.ts` | Adventure image assets stored on a Fly.io persistent volume at `/data/uploads` |
@@ -52,8 +55,11 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 | `middlewares/requireAdmin.ts` | Shared guard function used by all admin-only routes; returns 401/403 and false if not admin |
 
 **Auth modes:**
-- Production: Google OAuth (`GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` required), first user auto-promoted to admin/teacher
+- Production: Google OAuth (`GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` required), first user auto-promoted to admin/teacher. Once there is an admin, only admins and the addresses in `PYLEARN_TEACHER_EMAILS` (comma-separated) can sign in with Google.
+- Sessions last 10.5 days. If the database cannot be asked, the API answers 503 and the browser tries again: that is never a logout. The Google token is refreshed in the background, and only `invalid_grant` ends the session.
 - Dev: `LOCAL_AUTH=true` — auto-creates a local teacher account; visiting `/api/login` sets a session cookie. No credentials needed.
+
+**Runs:** the browser gives every run an id, and all output, drawings and the exit carry it, so late messages of an older run are ignored. The server keeps a bounded history of the current run and replays it to a teacher who joins later. A second Run within 300 ms is ignored and the first one goes on. Drawings with the same id are merged when a connection is slow.
 
 ---
 
@@ -197,7 +203,8 @@ The current file is sent inside the last user message (not as an extra system me
 1. `---SUGGESTION---` with `changes` array → validated (preferred)
 2. `---SUGGESTION---` with `newContent` (full file) → no validation, accepted as-is
 3. Single ` ```suggestion ``` ` fence → same parsing as above
-4. Single ` ```python ``` ` block → full-file replacement, no validation (last resort)
+
+A plain ` ```python ``` ` block is only an example and never offered as a change. An empty `old_text` is refused, and an answer that hit the length limit is reported as an error instead of being used.
 
 **History sanitization:** `---SUGGESTION---` markers are stripped from conversation history server-side before each AI call to prevent format confusion across turns.
 
@@ -286,6 +293,8 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - `lib/pylearn-ref.ts` → `pylearn-ref.test.ts` (reference and `pylearn.py` in step, examples run)
 - `lib/ptyManager.ts` → `ptyManager.guard.test.ts` — runs **real Python** misbehaving like students (infinite loop, memory/fork bomb, print/display flood, unterminated marker, disk fill, secrets, background children, Run mashing, fd leak). Needs `python3`; sandbox-only cases run when tests run as root.
 
+**A lesson's odd clicks in a real browser:** `artifacts/api-server/e2e/lesson-clicks.cjs`, see `docs/test-scenarios.md`. Run it after changes to login, Run/Stop, the console, help or the AI panel.
+
 **Co-editing in real browsers:** `artifacts/api-server/e2e/co-edit.cjs`, see `docs/test-scenarios.md`. Run it after every change to the editor, the WebSocket or how files are saved.
 
 **Chaos class (load test):** `pnpm --filter @workspace/api-server chaos -- --minutes 5 --server-pid <pid>` runs a full class of bot students (20 by default: good kids, loopers, button mashers, bad Wi-Fi, hackers, AI hammerer) plus a measured canary against a server started with `LOCAL_AUTH=true`, and prints a pass/fail table. It refuses `*.fly.dev`. Use `--no-hackers` against a server without the sandbox. 2026-12-15 result on a 4-core box: new code 10/10 pass; previous `main` had canary Run p95 3.5 s and lost 6 of 8 Run clicks after reconnect.
@@ -300,6 +309,7 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - **Python sandbox (`ptyManager.ts`):**
   - When the server runs as root on Linux (the Fly container), each run gets its **own unprivileged uid** from a pool (20000+) via `setpriv --clear-groups --no-new-privs`. Student code cannot read server files or `/proc/1/environ`, cannot signal Node or classmates' programs, and on stop/exit **everything the uid started is killed** (`kill -9 -1` run as that uid). Locally (not root / macOS) runs keep the dev's uid but get all other limits.
   - Environment is an **allowlist** (PATH, HOME, LANG, TERM, PYTHON*): server secrets are never visible to `os.environ`.
+  - Programs have no network (`unshare --net`) where the kernel allows it. The server checks that once at start.
   - Inherited file descriptors above 2 are closed before `exec`: node-pty otherwise leaks other students' pty masters into the child. (No redirection on that bash loop, or stderr/tracebacks get lost.)
   - ulimits: CPU 15 s (soft limit, hard limit 2 s later: with equal limits the kernel sends SIGKILL and the student reads the memory message), virtual memory 400 MB, file size 20 MB, 256 open files, 32 processes (per-run uid only), no core files; `oom_score_adj=1000` for Python, `-500` for Node; `nice -n 10`.
   - Run limits: idle 10 min (long on purpose: `input()` / adventure reading), wall clock 30 min, terminal output 2 MB, display output 20 MB / 20,000 events, single unterminated marker 8 MB, 40 concurrent runs, Run ignored within 300 ms of the previous one.
@@ -310,6 +320,7 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
   - **Shared pictures** ("Bilder für alle", at most 100) are in `UPLOAD_BASE/_shared`. Only admins upload and delete (`/api/adventure/shared-images`, from the teacher workspace, several files at once). `GET /api/adventure/images` returns the account's own pictures first and then the shared ones (`shared: true`), and `findImage` takes the first match: a program uses shared pictures by name without copying, and an own picture with the same name wins. A change sends `images-changed` to all students. Shared pictures are not copied into the folder of a running program.
   - Deleting a student deletes the pictures. `userId` path segments are validated (`isUnsafePathSegment`) on image fetch routes.
 - **Untrusted student output:** students can emit display events by printing the marker; the `text/html` renderer uses `srcDoc` + empty `sandbox` (no scripts, opaque origin).
+- **AI keys:** a key belongs to one provider. A key typed into the dashboard lives in the memory of the server and is gone after a restart (the settings then show it as missing). Keys that must last belong into the Fly secrets.
 - **AI credits:** decremented atomically (`ai_credits - 1` guarded by `> 0`), not charged when the provider key is missing, refunded on failure, and streaming stops if the student disconnects.
 - **Startup validation:** server exits immediately if `DATABASE_URL`, `GOOGLE_CLIENT_ID`, or `GOOGLE_CLIENT_SECRET` are missing (Google vars skipped when `LOCAL_AUTH=true`).
 - **Admin guard:** all admin routes go through `requireAdmin()` in `middlewares/requireAdmin.ts`.

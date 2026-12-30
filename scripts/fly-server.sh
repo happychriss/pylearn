@@ -13,7 +13,7 @@ set -euo pipefail
 APP_NAME="pylearn"
 DB_APP_NAME="pylearn-db"
 DB_MACHINE_ID="286d552a530328"
-HEALTH_PATH="/api/health"
+HEALTH_PATH="/api/healthz"
 export PATH="$HOME/.fly/bin:$PATH"
 
 # States a machine can be passing *through*; we must wait these out before
@@ -63,11 +63,12 @@ print(m[0]['state'] if m else 'unknown')
 }
 
 # _machine_count <app>  → number of machines (0 on error)
+# Prints -1 when Fly could not be asked: that is not the same as "no machines".
 _machine_count() {
   fly machines list --app "$1" --json 2>/dev/null \
     | python3 -c "import sys,json
 try: print(len(json.load(sys.stdin)))
-except Exception: print(0)" 2>/dev/null || echo 0
+except Exception: print(-1)" 2>/dev/null || true
 }
 
 # _is_transient <state>
@@ -266,7 +267,10 @@ do_deploy() {
   #    deploy (allowed). See skills/fly-deployment.md duplicate-machine runbook.
   local pre_count
   pre_count=$(_machine_count "$APP_NAME")
-  if [[ "$pre_count" -gt 1 ]]; then
+  if [[ "$pre_count" -lt 0 ]]; then
+    echo "✗ Could not ask Fly for the app machines. Try again before deploying."
+    return 1
+  elif [[ "$pre_count" -gt 1 ]]; then
     echo "✗ Found $pre_count app machines — expected 1 (possible duplicate/split-brain)."
     echo "  Resolve via the duplicate-machine runbook in skills/fly-deployment.md before deploying."
     return 1
@@ -290,7 +294,9 @@ do_deploy() {
   echo "── Post-deploy checks ──────────────────────────"
   local post_count
   post_count=$(_machine_count "$APP_NAME")
-  if [[ "$post_count" -ne 1 ]]; then
+  if [[ "$post_count" -lt 0 ]]; then
+    echo "  ⚠ Could not count the app machines. Check with: ./scripts/fly-server.sh status"
+  elif [[ "$post_count" -ne 1 ]]; then
     echo "  ⚠ Now $post_count app machines — possible DUPLICATE machine (split-brain / empty volume)."
     echo "    Follow the duplicate-machine fix in skills/fly-deployment.md immediately."
   else

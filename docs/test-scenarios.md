@@ -10,8 +10,9 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 | Fly-sized server | The small Fly VM: shared CPU and 1 GB RAM | Start the api-server in a CPU/memory-limited systemd scope, e.g. `systemd-run --user --unit=pylearn-throttled -p CPUQuota=12% -p MemoryMax=1G -p AllowedCPUs=0-1 …` (12% ≈ the sustained baseline of a `shared-cpu-2x`, 25% ≈ with burst) |
 | Production image + sandbox | The real Docker image running as root, so every run gets its own unprivileged user | `docker build -t pylearn-test .` then `docker run --network host --memory 1g --cpus 0.5 -e PORT=8090 -e LOCAL_AUTH=true -e DATABASE_URL=… pylearn-test` (needs a Postgres role reachable over TCP) |
 | Old laptop | Chrome with 6× CPU slowdown, 1.5 Mbit/s, 300 ms latency | `BASE=http://localhost:8090 node artifacts/api-server/e2e/old-laptop.cjs` |
-| Deploy during a lesson | The server restarts while a program runs | `CONTAINER=pylearn-test node artifacts/api-server/e2e/server-restart.cjs` |
+| Deploy during a lesson | The server restarts while a program runs | `CONTAINER=pylearn-test node artifacts/api-server/e2e/server-restart.cjs` (without Docker: `RESTART='<command that restarts the server>'`) |
 | Co-editing | Teacher and student edit the same programs in real browsers, too fast on purpose, each on its own slow network that can be cut. The script starts, restarts and kills its own server | Build pylearn and api-server, then `DATABASE_URL=… node artifacts/api-server/e2e/co-edit.cjs [scenario]` (about 1 minute, local test database only) |
+| Odd clicks | One student and one teacher in real browsers: wrong PIN, double clicks, Stop and Run, paste, strange programs, help, AI answers that make no sense (a fake AI, no cost), the database away while the class logs in, logout with unsaved typing. The script starts its own server | Build pylearn and api-server, then `DATABASE_URL=… node artifacts/api-server/e2e/lesson-clicks.cjs` (about 1 minute, local test database only) |
 | Picture upload | A student uploads huge, animated, wrongly named and broken pictures in a real browser and uses them in an adventure. The script starts its own server | Build pylearn and api-server, then `DATABASE_URL=… node artifacts/api-server/e2e/image-upload.cjs` (about 15 seconds, local test database only) |
 | AI tutor | Students ask the real AI questions in all three AI modes | `pnpm --filter @workspace/api-server ai-eval -- --repeat 3` (uses the teacher prompts in the local DB and the API key in `.env.local`; a few cents per run). `--baseline` = the prompt before the fix, `--model <id>` = try another OpenAI model, `--only <id or app>` |
 
@@ -59,6 +60,12 @@ How the AI scenarios are checked: rules without AI (required commands are named;
 | Random typing with drops, reloads, restarts and crashes | not available | 2 x 1500 rounds without a lost or doubled letter |
 | Chaos class, normal mode, 1 min | not available | All pass. 20 shared programs complete, teacher's typing arrives in 11 ms (p95) |
 | Chaos class with attackers, 1 min, sandbox | not available | All pass. 20 shared programs complete, teacher's typing arrives in 16 ms (p95) |
+
+### After the full review (2026-12-30, Linux container with 4 cores)
+
+- Odd clicks 36/36, co-editing 23/23, picture upload, old laptop 8/8 and server restart: all passed.
+- Chaos class (1 minute, 483 runs): 12/12. Canary first output p95 161 ms, ping p99 13 ms, server memory at most 423 MB.
+- Not tested: the Docker image, Google sign-in, real AI providers, Safari and Firefox.
 
 ### AI tutor (2026-12-19, 18 scenarios × 3 runs, production teacher prompts)
 
