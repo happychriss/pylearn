@@ -39,6 +39,10 @@ async function waitOut(page, re, ms) {
   // 1. Login + open workspace
   let t0 = Date.now();
   await page.goto(BASE + '/api/login', { waitUntil: 'load', timeout: 90000 });
+  await page.evaluate(() => fetch('/api/files', {
+    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': 'admin' },
+    body: JSON.stringify({ filename: 'demo.py', content: '' }), // 409 when it is there already
+  }));
   await page.goto(BASE + '/admin/demo-workspace', { waitUntil: 'load', timeout: 90000 });
   await page.getByText('demo.py').first().click({ timeout: 90000 });
   await page.locator('.monaco-editor').first().waitFor({ timeout: 90000 });
@@ -47,7 +51,7 @@ async function waitOut(page, re, ms) {
   // 2. Simple program
   await setCode(page, "print('hello class')\nfor i in range(3):\n    print('line', i)\n");
   t0 = Date.now(); await run(page);
-  let r = await waitOut(page, /line 2[\s\S]*Exited with code 0/, 30000);
+  let r = await waitOut(page, /line 2[\s\S]*Beendet mit Code 0/, 30000);
   rec('Run a simple program, output visible', r.ok, `${r.ms} ms`);
 
   // 3. Error is visible
@@ -59,7 +63,7 @@ async function waitOut(page, re, ms) {
   // 4. Turtle drawing renders
   await setCode(page, "import pylearn\nt = pylearn.Turtle()\nfor i in range(36):\n    t.forward(100)\n    t.right(170)\nt.done()\n");
   await run(page);
-  r = await waitOut(page, /Exited with code 0/, 30000);
+  r = await waitOut(page, /Beendet mit Code 0/, 30000);
   const canvas = await page.locator('canvas').count();
   rec('Turtle drawing finishes and a canvas is shown', canvas > 0, `canvases=${canvas}`);
   await page.screenshot({ path: OUT + '/oldlaptop-turtle.png' });

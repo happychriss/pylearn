@@ -370,6 +370,7 @@ const scenarios = {
     await sleep(700);
     const drafts = () => s.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('pylearn-draft')).length);
     if (!await drafts()) throw new Error('the test is too fast, there was no draft');
+    s.page.once('dialog', (d) => d.accept()); // "not saved yet, log out anyway?"
     await s.page.locator('header button[title="Abmelden"]').click();
     await sleep(3500);
     s.link.latency = LATENCY;

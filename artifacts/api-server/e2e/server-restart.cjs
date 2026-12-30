@@ -1,5 +1,6 @@
 // Usage: CONTAINER=pylearn-test BASE=http://localhost:8090 node e2e/server-restart.cjs
-// Restarts a LOCAL docker container running the production image (LOCAL_AUTH=true).
+// Restarts a LOCAL docker container running the production image (LOCAL_AUTH=true),
+// or whatever RESTART='<shell command>' restarts.
 // Server restart during a lesson (= a deploy): the page must notice, reconnect and Run again.
 const { chromium } = require('playwright-core');
 const { execSync } = require('child_process');
@@ -9,7 +10,12 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
   const ctx = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
-  await page.goto(BASE + '/api/login'); await page.goto(BASE + '/admin/demo-workspace');
+  await page.goto(BASE + '/api/login');
+  await page.evaluate(() => fetch('/api/files', {
+    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-session-type': 'admin' },
+    body: JSON.stringify({ filename: 'demo.py', content: '' }), // 409 when it is there already
+  }));
+  await page.goto(BASE + '/admin/demo-workspace');
   await page.getByText('demo.py').first().click({ timeout: 60000 });
   await page.locator('.monaco-editor').first().click();
   await page.keyboard.press('Control+A'); await page.keyboard.press('Delete');
@@ -18,7 +24,7 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   await page.getByRole('button', { name: /^Ausführen$/ }).click();
   await page.waitForTimeout(3000);
   const t0 = Date.now();
-  execSync(`docker restart -t 10 ${process.env.CONTAINER || 'pylearn-test'}`);
+  execSync(process.env.RESTART || `docker restart -t 10 ${process.env.CONTAINER || 'pylearn-test'}`, { stdio: 'ignore' });
   console.log('restart took', Date.now() - t0, 'ms');
   const out = () => page.evaluate(() => [...document.querySelectorAll('.xterm-rows')].map(e => e.innerText).join('\n'));
   // The running program is gone: the UI must not stay stuck on "Stop"
@@ -29,7 +35,7 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   for (let i = 0; i < 30 && !ok; i++) {
     await page.getByRole('button', { name: /^Ausführen$/ }).click().catch(() => {});
     await page.waitForTimeout(2000);
-    ok = /tick 1\b/.test((await out()).split('[Stopped]').pop() || '') || /tick 2/.test(await out());
+    ok = /tick 1\b/.test(await out());
   }
   console.log(ok ? 'PASS' : 'FAIL', '| Run works after restart |', Date.now() - t0, 'ms');
   await page.screenshot({ path: (process.env.OUT || '.') + '/restart.png' });

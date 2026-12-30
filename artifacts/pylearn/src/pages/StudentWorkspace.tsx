@@ -141,6 +141,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     return () => window.removeEventListener('keydown', onKey, true);
   }, [shared]);
   const terminalRef = useRef<XTerm | null>(null);
+  const aiPanelOpened = useRef(false);
   const startedAt = useRef(0);
   const stoppedAt = useRef(0);
   const outputPresentRef = useRef<HTMLDivElement>(null);
@@ -372,7 +373,6 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const aiCredits = (profile as Record<string, unknown> | undefined)?.aiCredits as number | undefined;
   const showAiPanel = isAiEnabled && isAiChatOpen && fullscreenPanel === null;
   // Once opened, the panel only gets hidden: closing it must not lose the conversation.
-  const aiPanelOpened = useRef(false);
   if (showAiPanel) aiPanelOpened.current = true;
 
   // First AI contact of the day: the teacher just switched an AI mode on, or the student
