@@ -123,14 +123,14 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
   const config = await getAiConfig();
 
   if (config.mode === "off") {
-    res.status(403).json({ error: "AI assistance is currently disabled by the teacher." });
+    res.status(403).json({ code: "ai_off", error: "AI assistance is currently disabled by the teacher." });
     return;
   }
 
   // Fail fast if the provider key is missing — BEFORE charging a credit, so a
   // misconfiguration never costs the student a credit for a non-answer.
   if (config.provider !== "openai" && !resolveApiKey(config)) {
-    res.status(503).json({ error: "AI is not configured correctly. Please tell your teacher." });
+    res.status(503).json({ code: "not_configured", error: "AI is not configured correctly. Please tell your teacher." });
     return;
   }
 
@@ -146,7 +146,7 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
         .where(and(eq(studentAccountsTable.id, req.user.id), gt(studentAccountsTable.aiCredits, 0)))
         .returning({ id: studentAccountsTable.id });
       if (decremented.length === 0) {
-        res.status(403).json({ error: "No credits remaining. Contact your teacher for more credits." });
+        res.status(403).json({ code: "no_credits", error: "No credits remaining. Contact your teacher for more credits." });
         return;
       }
       chargedAccountId = req.user.id;

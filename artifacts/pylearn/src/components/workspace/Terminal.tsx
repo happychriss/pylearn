@@ -36,6 +36,21 @@ function charWidthRatio(): number {
   return context.measureText('M').width / 100 || 0.6;
 }
 
+/**
+ * Keys in the console. False: not for the program. Children expect to copy and paste, and keys that
+ * only a real terminal understands would freeze the program (Ctrl+S), leave it hanging in the
+ * background (Ctrl+Z) or put invisible characters into an answer (arrows).
+ */
+function isForProgram(e: KeyboardEvent, xterm: XTerm): boolean {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'c') return !xterm.hasSelection() && !e.metaKey; // the browser copies; otherwise stop the program
+    return key === 'd';
+  }
+  if (e.shiftKey && /^(PageUp|PageDown|Home|End)$/.test(e.key)) return true; // xterm scrolls
+  return !/^(Arrow|Page|Home$|End$|Insert$|Delete$|Escape$|F\d)/.test(e.key);
+}
+
 interface TerminalProps {
   onInput?: (data: string) => void;
   terminalRef?: React.MutableRefObject<XTerm | null>;
@@ -114,6 +129,7 @@ export function Terminal({ onInput, terminalRef, readOnly = false }: TerminalPro
       refitTimer ??= setTimeout(refit, REFIT_INTERVAL_MS);
     });
 
+    xterm.attachCustomKeyEventHandler((e) => isForProgram(e, xterm));
     if (!readOnly && onInput) {
       xterm.onData((data) => onInput(data));
     }

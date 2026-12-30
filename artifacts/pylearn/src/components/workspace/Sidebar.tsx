@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkspaceStore } from '@/store/workspace';
-import { useCreateFile, useDeleteFile, type LibraryFile, type ProjectFile } from '@workspace/api-client-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { getListFilesQueryKey, useCreateFile, useDeleteFile, type LibraryFile, type ProjectFile } from '@workspace/api-client-react';
 import { FileCode, Plus, Trash2, File as FileIcon, MessageCircle, Loader2, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -24,6 +25,13 @@ interface SidebarProps {
 export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile, canShareImages }: SidebarProps) {
   const { t } = useTranslation();
   const { openFiles, activeFileId, setActiveFile, liveText, unsaved } = useWorkspaceStore();
+  const queryClient = useQueryClient();
+  /** Show the change at once instead of with the next poll. */
+  const updateFileList = async (change: (files: ProjectFile[]) => ProjectFile[]) => {
+    const queryKey = getListFilesQueryKey({});
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData<ProjectFile[]>(queryKey, old => old && change(old));
+  };
   const createFile = useCreateFile();
   const deleteFile = useDeleteFile();
   const [newFilename, setNewFilename] = useState('');
@@ -54,8 +62,9 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   const [resetTarget, setResetTarget] = useState<ProjectFile | null>(null);
 
   const handleCreate = async () => {
-    if (!newFilename) return;
-    const name = newFilename.endsWith('.py') ? newFilename : `${newFilename}.py`;
+    const typed = newFilename.trim();
+    if (!typed || creatingFile) return;
+    const name = typed.endsWith('.py') ? typed : `${typed}.py`;
 
     if (openFiles.some(f => f.filename === name)) {
       setCreateError(t('ui.file_exists', { name }));
@@ -74,7 +83,8 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
     setCreatingFile(true);
     setPendingFilename(name);
     createFile.mutate({ data: { filename: name, content: `${t('ui.new_file')}\n` } }, {
-      onSuccess: (file) => {
+      onSuccess: async (file) => {
+        await updateFileList(files => [...files.filter(f => f.id !== file.id), file].sort((a, b) => a.filename < b.filename ? -1 : 1));
         setActiveFile(file.id);
         // creatingFile cleared by useEffect when openFiles updates
       },
@@ -295,6 +305,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
                 deleteFile.mutate({ id: deleteTarget.id }, {
                   onSuccess: () => {
                     if (activeFileId === deleteTarget.id) setActiveFile(null);
+                    void updateFileList(files => files.filter(f => f.id !== deleteTarget.id));
                     // deletingFileId cleared by useEffect when file leaves openFiles
                   },
                   onError: () => setDeletingFileId(null),

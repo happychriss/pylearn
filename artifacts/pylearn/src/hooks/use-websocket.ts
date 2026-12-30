@@ -13,7 +13,10 @@ type ConnectCallback = () => void;
 export type WebSocketStatus = 'connecting' | 'connected' | 'disconnected';
 
 interface Connection {
+  path: string;
   ws: WebSocket | null;
+  /** Who the socket was opened as. */
+  sessionType: string;
   status: WebSocketStatus;
   handlers: Map<string, Set<Handler>>;
   connectCallbacks: Set<ConnectCallback>;
@@ -47,18 +50,30 @@ const connections = new Map<string, Connection>();
 onSessionTypeChange(() => {
   setTimeout(() => {
     connections.forEach((conn) => {
-      conn.reconnectDelay = MIN_RECONNECT_MS;
-      if (conn.ws && (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING)) {
-        try { conn.ws.close(); } catch { /* onclose → scheduleReconnect re-opens with new type */ }
-      }
+      if (conn.ws && conn.sessionType !== _sessionTypeGetter()) replaceSocket(conn);
     });
   }, 0);
 });
 
+/**
+ * Leave this socket behind and open a new one at once. Waiting for the old one to close is no
+ * option: on a dead connection the browser may need a long time to notice.
+ */
+function replaceSocket(conn: Connection) {
+  const old = conn.ws;
+  conn.ws = null;
+  stopHeartbeat(conn);
+  try { old?.close(); } catch { /* already gone */ }
+  conn.reconnectDelay = MIN_RECONNECT_MS;
+  openConnection(conn.path);
+}
+
 function getConn(path: string): Connection {
   if (!connections.has(path)) {
     connections.set(path, {
+      path,
       ws: null,
+      sessionType: '',
       status: 'disconnected',
       handlers: new Map(),
       connectCallbacks: new Set(),
@@ -91,7 +106,7 @@ function sendPing(conn: Connection) {
   // A ping still unanswered after the timeout means the connection is dead even
   // though the browser has not noticed (typical on school Wi-Fi hand-overs).
   if (conn.pingSentAt && Date.now() - conn.pingSentAt > HEARTBEAT_TIMEOUT_MS) {
-    conn.ws.close();
+    replaceSocket(conn);
     return;
   }
   if (conn.pingSentAt) return; // still waiting for the previous pong
@@ -145,6 +160,7 @@ function openConnection(path: string) {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   // Include session type as query param for dual-session support
   const sessionType = _sessionTypeGetter ? _sessionTypeGetter() : 'admin';
+  conn.sessionType = sessionType;
   const separator = path.includes('?') ? '&' : '?';
   const url = `${protocol}//${window.location.host}${path}${separator}sessionType=${sessionType}`;
 
@@ -183,12 +199,11 @@ function openConnection(path: string) {
     if (conn.ws !== ws) return;
     try {
       const msg = JSON.parse(event.data) as Record<string, unknown>;
-      // Any message proves the connection is alive.
+      // Any message proves the connection is alive. On slow Wi-Fi the pong itself can wait
+      // behind a lot of program output.
       conn.lastPong = Date.now();
-      if (msg.type === 'pong') {
-        conn.pingSentAt = 0;
-        return;
-      }
+      conn.pingSentAt = 0;
+      if (msg.type === 'pong') return;
       const handlers = conn.handlers.get(msg.type as string);
       if (handlers) {
         handlers.forEach((h) => h(msg));

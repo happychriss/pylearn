@@ -5,10 +5,12 @@ import { Textarea } from '../ui/textarea';
 import { Send, Bot, User, Sparkles, Plus } from 'lucide-react';
 import { ScrollArea } from '../ui/scroll-area';
 import { motion, AnimatePresence } from 'framer-motion';
+import { AiMarkdown } from './AiMarkdown';
 import { useTranslation } from '@/lib/i18n';
 
 interface AiChatPanelProps {
-  credits: number;
+  /** Undefined until it is known. */
+  credits?: number;
   onCreditUsed?: () => void;
   initialPrompt?: string;
   onPromptConsumed?: () => void;
@@ -17,6 +19,7 @@ interface AiChatPanelProps {
 export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptConsumed }: AiChatPanelProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
+  const noCredits = credits !== undefined && credits <= 0;
   const { messages, sendMessage, isStreaming, clearMessages } = useChatStream();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -49,7 +52,7 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
     e.preventDefault();
     if (!input.trim() || isStreaming) return;
 
-    if (credits <= 0) {
+    if (noCredits) {
       setErrorMsg(t('ai_chat.error_no_credits'));
       return;
     }
@@ -67,8 +70,6 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
     setErrorMsg(null);
   };
 
-  const noCredits = credits <= 0;
-
   return (
     <div className="h-full flex flex-col bg-background">
       {/* Header */}
@@ -82,7 +83,7 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
             <p className="text-xs text-muted-foreground">
               {noCredits ? (
                 <span className="text-destructive font-medium">{t('ai_chat.no_credits')}</span>
-              ) : (
+              ) : credits !== undefined && (
                 <>{t(credits !== 1 ? 'ai_chat.credits_other' : 'ai_chat.credits_one', { count: credits })}</>
               )}
             </p>
@@ -128,7 +129,9 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
                       ? 'bg-primary text-primary-foreground rounded-tr-sm'
                       : 'bg-muted text-foreground rounded-tl-sm'
                   }`}>
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    {msg.role === 'user'
+                      ? <div className="whitespace-pre-wrap">{msg.content}</div>
+                      : <AiMarkdown text={msg.content} />}
                   </div>
                 </motion.div>
               ))}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { APP_VERSION } from '@/lib/version';
 import { useAuth } from '@workspace/auth-web';
 import { Link, useLocation } from 'wouter';
@@ -55,6 +55,24 @@ interface AiConfigForm {
   agentSystemPrompt: string;
   offSystemPrompt: string;
   chatSystemPrompt: string;
+}
+
+/** Tab indents in a code field instead of leaving it. */
+function indentWithTab(set: (text: string) => void) {
+  return (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const field = e.currentTarget;
+    const at = field.selectionStart;
+    set(`${field.value.slice(0, at)}    ${field.value.slice(field.selectionEnd)}`);
+    requestAnimationFrame(() => field.setSelectionRange(at + 4, at + 4));
+  };
+}
+
+/** While something typed is not saved, a dialog only closes with its own buttons. */
+function keepOpenIf(unsaved: boolean) {
+  const keep = (e: Event) => { if (unsaved) e.preventDefault(); };
+  return { onInteractOutside: keep, onEscapeKeyDown: keep };
 }
 
 function CheatSheetsTab() {
@@ -194,6 +212,10 @@ export default function AdminDashboard() {
   const { on } = useWebSocket('/api/ws');
 
   const [formData, setFormData] = useState<AiConfigForm | null>(null);
+  // The settings as they were loaded: only what was changed here gets saved, so an old tab
+  // does not bring back old values of the rest.
+  const [loadedConfig, setLoadedConfig] = useState<AiConfigForm | null>(null);
+  const creatingStudent = useRef(false);
   const [newStudentName, setNewStudentName] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showGroupForm, setShowGroupForm] = useState(false);
@@ -264,7 +286,7 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (aiConfig && !formData) {
-      setFormData({
+      const loaded = {
         provider: aiConfig.provider,
         mode: aiConfig.mode,
         apiKey: '',
@@ -272,7 +294,9 @@ export default function AdminDashboard() {
         agentSystemPrompt: aiConfig.agentSystemPrompt,
         offSystemPrompt: aiConfig.offSystemPrompt,
         chatSystemPrompt: aiConfig.chatSystemPrompt,
-      });
+      };
+      setFormData(loaded);
+      setLoadedConfig(loaded);
     }
   }, [aiConfig, formData]);
 
@@ -319,8 +343,10 @@ export default function AdminDashboard() {
         setNewProgramTeacherOnly(false);
       } else {
         const err = await res.json();
-        toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
+        toast({ title: t('ui.save_failed'), description: res.status === 409 ? t('ui.file_exists', { name: filename }) : err.error || t('ui.unknown_error'), variant: 'destructive' });
       }
+    } catch {
+      toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' });
     } finally {
       setSavingProgram(false);
     }
@@ -344,6 +370,8 @@ export default function AdminDashboard() {
       } else {
         toast({ title: t('ui.error'), description: t('ui.program_save_error'), variant: 'destructive' });
       }
+    } catch {
+      toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' });
     } finally {
       setSavingProgram(false);
     }
@@ -367,8 +395,10 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteProgram = async (id: number) => {
-    const res = await fetch(`/api/admin/programs/${id}`, { method: 'DELETE', credentials: 'include' });
-    if (res.ok) {
+    const res = await fetch(`/api/admin/programs/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => null);
+    if (!res?.ok) {
+      toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' });
+    } else {
       setDeleteProgramConfirm(null);
       setPrograms(prev => prev.filter(p => p.id !== id));
       toast({ title: t('ui.deleted'), description: t('ui.program_removed') });
@@ -377,24 +407,21 @@ export default function AdminDashboard() {
 
   const handleSaveConfig = () => {
     if (!formData) return;
-    const payload: Record<string, string> = {
-      provider: formData.provider,
-      mode: formData.mode,
-      suggestionSystemPrompt: formData.suggestionSystemPrompt,
-      agentSystemPrompt: formData.agentSystemPrompt,
-      offSystemPrompt: formData.offSystemPrompt,
-      chatSystemPrompt: formData.chatSystemPrompt,
-    };
-    if (formData.apiKey) {
-      payload.apiKey = formData.apiKey;
-    }
+    const payload = Object.fromEntries(Object.entries(formData)
+      .filter(([key, value]) => value !== loadedConfig?.[key as keyof AiConfigForm])) as Record<string, string>;
     updateConfig.mutate({ data: payload }, {
-      onSuccess: () => toast({ title: t('ui.saved'), description: t('ui.ai_updated') })
+      onSuccess: () => {
+        const saved = { ...formData, apiKey: '' };
+        setFormData(saved);
+        setLoadedConfig(saved);
+        toast({ title: t('ui.saved'), description: t('ui.ai_updated') });
+      },
     });
   };
 
   const handleCreateStudent = () => {
-    if (!newStudentName.trim()) return;
+    if (!newStudentName.trim() || createStudent.isPending || creatingStudent.current) return;
+    creatingStudent.current = true;
     createStudent.mutate({ data: { displayName: newStudentName.trim() } }, {
       onSuccess: (data) => {
         setCreatedPin({ name: data.displayName, pin: data.pin });
@@ -404,8 +431,9 @@ export default function AdminDashboard() {
         toast({ title: t('ui.student_created'), description: t('ui.student_created_desc', { name: data.displayName }) });
       },
       onError: () => {
-        toast({ title: t('ui.error'), description: t('ui.student_create_error') });
-      }
+        toast({ title: t('ui.error'), description: t('ui.student_create_error'), variant: 'destructive' });
+      },
+      onSettled: () => { creatingStudent.current = false; },
     });
   };
 
@@ -460,14 +488,18 @@ export default function AdminDashboard() {
         const err = await res.json();
         toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
       }
+    } catch {
+      toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' });
     } finally {
       setSavingPrompt(false);
     }
   };
 
   const handleDeletePrompt = async (id: number) => {
-    const res = await fetch(`/api/admin/prompts/${id}`, { method: 'DELETE', credentials: 'include' });
-    if (res.ok) {
+    const res = await fetch(`/api/admin/prompts/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => null);
+    if (!res?.ok) {
+      toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' });
+    } else {
       setDeletePromptConfirm(null);
       setPrompts(prev => prev.filter(p => p.id !== id));
       toast({ title: t('ui.deleted'), description: t('ui.prompt_removed') });
@@ -539,7 +571,7 @@ export default function AdminDashboard() {
                           </div>
                           <div className="flex gap-2">
                             <Button size="sm" onClick={() => setLocation(`/admin/student/${req.userId}`)}>{t('admin.help_join')}</Button>
-                            <Button size="sm" variant="outline" onClick={() => dismissReq.mutate({ id: req.id })}>{t('admin.help_dismiss')}</Button>
+                            <Button size="sm" variant="outline" disabled={dismissReq.isPending} onClick={() => dismissReq.mutate({ id: req.id }, { onSuccess: () => queryClient.invalidateQueries({ queryKey: getListHelpRequestsQueryKey() }) })}>{t('admin.help_dismiss')}</Button>
                           </div>
                         </div>
                       ))}
@@ -648,7 +680,7 @@ export default function AdminDashboard() {
                 )}
 
                 <div className="space-y-3">
-                  {groupAccounts(studentAccounts ?? []).map(group => (
+                  {groupAccounts((studentAccounts ?? []).filter(a => a.id !== TEACHER_DEMO_ID)).map(group => (
                   <section key={group.name ?? ''} className="space-y-3 pb-4">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="font-semibold">
@@ -762,7 +794,7 @@ export default function AdminDashboard() {
                   ))}
                   </section>
                   ))}
-                  {(!studentAccounts || studentAccounts.length === 0) && !showCreateForm && !showGroupForm && (
+                  {studentCount === 0 && !showCreateForm && !showGroupForm && (
                     <div className="p-12 text-center text-muted-foreground">
                       <UserPlus className="w-12 h-12 mx-auto mb-4 opacity-30" />
                       <p className="text-lg font-medium mb-2">{t('admin.students_empty')}</p>
@@ -782,7 +814,7 @@ export default function AdminDashboard() {
               setNewProgramOpen(open);
               if (!open) { setNewProgramFilename(''); setNewProgramContent(''); setNewProgramTeacherOnly(false); }
             }}>
-              <DialogContent className="max-w-2xl">
+              <DialogContent className="max-w-2xl" {...keepOpenIf(!!newProgramContent.trim())}>
                 <DialogHeader>
                   <DialogTitle>{t('admin.programs_dialog_title')}</DialogTitle>
                   <DialogDescription>{t('admin.programs_dialog_desc')}</DialogDescription>
@@ -807,6 +839,7 @@ export default function AdminDashboard() {
                       className="min-h-[240px] font-mono text-sm"
                       value={newProgramContent}
                       onChange={e => setNewProgramContent(e.target.value)}
+                      onKeyDown={indentWithTab(setNewProgramContent)}
                     />
                   </div>
                   <div className="flex items-center gap-3">
@@ -828,7 +861,7 @@ export default function AdminDashboard() {
 
             {/* Edit program dialog */}
             <Dialog open={!!editingProgram} onOpenChange={(open) => { if (!open) setEditingProgram(null); }}>
-              <DialogContent className="max-w-2xl">
+              <DialogContent className="max-w-2xl" {...keepOpenIf(!!editingProgram && editProgramContent !== editingProgram.content)}>
                 <DialogHeader>
                   <DialogTitle>{t('ui.edit_title', { name: editingProgram?.filename ?? '' })}</DialogTitle>
                   <DialogDescription>{t('ui.edit_desc')}</DialogDescription>
@@ -837,6 +870,7 @@ export default function AdminDashboard() {
                   <Textarea
                     value={editProgramContent}
                     onChange={e => setEditProgramContent(e.target.value)}
+                    onKeyDown={indentWithTab(setEditProgramContent)}
                     placeholder={t('ui.code_ph')}
                     className="font-mono text-sm min-h-[320px] resize-y"
                   />

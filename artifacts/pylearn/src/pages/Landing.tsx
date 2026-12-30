@@ -11,15 +11,19 @@ import { Logo } from '@/components/Logo';
 import { useTranslation } from '@/lib/i18n';
 
 const PIN_LENGTH = 6;
+const isComplete = (pin: string) => /^\d{6}$/.test(pin);
 
-function PinInput({ value, onChange, onComplete, disabled }: {
+function PinInput({ value, onChange, onComplete, firstRef, disabled }: {
   value: string;
   onChange: (val: string) => void;
-  onComplete: () => void;
+  /** All digits are there (passed along, because the state is only updated later), or Enter was pressed. */
+  onComplete: (pin: string) => void;
+  firstRef?: React.MutableRefObject<HTMLInputElement | null>;
   disabled?: boolean;
 }) {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const digits = value.padEnd(PIN_LENGTH, '').split('').slice(0, PIN_LENGTH);
+  // A deleted digit leaves a blank, so the others stay in their boxes.
+  const digits = value.padEnd(PIN_LENGTH, ' ').split('').slice(0, PIN_LENGTH);
 
   const focusInput = useCallback((index: number) => {
     if (index >= 0 && index < PIN_LENGTH) {
@@ -31,14 +35,12 @@ function PinInput({ value, onChange, onComplete, disabled }: {
     if (!/^\d$/.test(char)) return;
     const newDigits = [...digits];
     newDigits[index] = char;
-    const newValue = newDigits.join('').replace(/\s/g, '');
+    const newValue = newDigits.join('').trimEnd();
     onChange(newValue);
     if (index < PIN_LENGTH - 1) {
       focusInput(index + 1);
     }
-    if (newValue.length === PIN_LENGTH) {
-      setTimeout(() => onComplete(), 50);
-    }
+    if (isComplete(newValue)) onComplete(newValue);
   }, [digits, onChange, focusInput, onComplete]);
 
   const handleKeyDown = useCallback((index: number, e: React.KeyboardEvent) => {
@@ -58,9 +60,9 @@ function PinInput({ value, onChange, onComplete, disabled }: {
     } else if (e.key === 'ArrowRight') {
       focusInput(index + 1);
     } else if (e.key === 'Enter') {
-      onComplete();
+      onComplete(value);
     }
-  }, [digits, onChange, focusInput, onComplete]);
+  }, [digits, value, onChange, focusInput, onComplete]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     e.preventDefault();
@@ -68,9 +70,7 @@ function PinInput({ value, onChange, onComplete, disabled }: {
     if (pasted.length > 0) {
       onChange(pasted);
       focusInput(Math.min(pasted.length, PIN_LENGTH - 1));
-      if (pasted.length === PIN_LENGTH) {
-        setTimeout(() => onComplete(), 50);
-      }
+      if (isComplete(pasted)) onComplete(pasted);
     }
   }, [onChange, focusInput, onComplete]);
 
@@ -79,7 +79,7 @@ function PinInput({ value, onChange, onComplete, disabled }: {
       {Array.from({ length: PIN_LENGTH }).map((_, i) => (
         <input
           key={i}
-          ref={el => { inputRefs.current[i] = el; }}
+          ref={el => { inputRefs.current[i] = el; if (i === 0 && firstRef) firstRef.current = el; }}
           type="text"
           inputMode="numeric"
           maxLength={1}
@@ -125,26 +125,31 @@ export default function Landing() {
   // No auto-redirect — landing page always shows the login options.
   // Users navigate to /workspace or /admin explicitly after login.
 
-  const handleStudentLogin = async () => {
+  const firstPinBox = useRef<HTMLInputElement | null>(null);
+  const loggingIn = useRef(false);
+  const handleStudentLogin = async (enteredPin: string) => {
     setStudentError('');
-    if (!studentName.trim() || pin.length !== 6) return;
+    if (!studentName.trim() || !isComplete(enteredPin) || loggingIn.current) return;
+    loggingIn.current = true;
     setStudentLoading(true);
     try {
       const res = await fetch('/api/auth/student-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: studentName.trim(), pin }),
+        body: JSON.stringify({ displayName: studentName.trim(), pin: enteredPin }),
         credentials: 'include',
       });
       const data = await res.json();
       if (!res.ok) {
         setStudentError(LOGIN_ERRORS[res.status] ? t(LOGIN_ERRORS[res.status]) : t('ui.login_failed'));
-        setStudentLoading(false);
+        loggingIn.current = false;
+      setStudentLoading(false);
         return;
       }
       window.location.href = '/workspace';
     } catch {
       setStudentError(t('ui.login_error'));
+      loggingIn.current = false;
       setStudentLoading(false);
     }
   };
@@ -207,21 +212,26 @@ export default function Landing() {
                   value={studentName}
                   onChange={e => setStudentName(e.target.value)}
                   className="text-center"
-                  onKeyDown={e => e.key === 'Enter' && handleStudentLogin()}
+                  onKeyDown={e => {
+                    if (e.key !== 'Enter' || !studentName.trim()) return;
+                    if (isComplete(pin)) void handleStudentLogin(pin);
+                    else firstPinBox.current?.focus();
+                  }}
                 />
                 <p className="text-sm font-medium text-center text-muted-foreground">{t('landing.student_pin_label')}</p>
                 <PinInput
                   value={pin}
                   onChange={setPin}
                   onComplete={handleStudentLogin}
+                  firstRef={firstPinBox}
                   disabled={studentLoading}
                 />
                 {studentError && (
                   <p className="text-sm text-destructive font-medium">{studentError}</p>
                 )}
                 <Button
-                  onClick={handleStudentLogin}
-                  disabled={studentLoading || !studentName.trim() || pin.length !== 6}
+                  onClick={() => handleStudentLogin(pin)}
+                  disabled={studentLoading || !studentName.trim() || !isComplete(pin)}
                   className="w-full h-12 rounded-2xl bg-gradient-to-r from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-xl transition-all"
                 >
                   {studentLoading ? t('landing.student_login_loading') : t('landing.student_login_btn')}

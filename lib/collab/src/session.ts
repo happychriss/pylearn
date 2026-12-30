@@ -73,12 +73,20 @@ export class DocSession {
 
   constructor(private readonly opts: SessionOptions) {
     this.fileId = opts.fileId;
-    const { draft } = opts;
+    let { draft } = opts;
     this.savedText = draft?.base ?? opts.content;
     this.undelivered = this.atRisk = !!draft;
-    const doc = new Y.Doc();
+    let doc = new Y.Doc();
     if (draft?.epoch) {
-      Y.applyUpdate(doc, fromBase64(draft.state));
+      try {
+        Y.applyUpdate(doc, fromBase64(draft.state));
+      } catch {
+        // Damaged: its plain text is still good and gets merged like that of an old draft.
+        doc = new Y.Doc();
+        draft = { ...draft, epoch: null };
+      }
+    }
+    if (draft?.epoch) {
       this.epoch = draft.epoch;
     } else {
       doc.getText("t").insert(0, draft?.text ?? opts.content);
