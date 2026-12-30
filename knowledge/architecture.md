@@ -48,6 +48,7 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 | `safety.ts` | Pure input-sanitization helpers (`safeScriptFilename`, `isUnsafePathSegment`, `getSafeReturnTo`); unit-tested |
 | `suggestion-apply.ts` | Pure AI-suggestion apply logic (`findMatch`, `applyChanges`); extracted from `routes/ai.ts` for testing |
 | `adventureStorage.ts` | Adventure image assets stored on a Fly.io persistent volume at `/data/uploads` |
+| `imageProcessing.ts` | Checks every uploaded picture and rewrites it as a small WebP (see File uploads below) |
 | `middlewares/requireAdmin.ts` | Shared guard function used by all admin-only routes; returns 401/403 and false if not admin |
 
 **Auth modes:**
@@ -303,7 +304,10 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
   - ulimits: CPU 15 s (soft limit, hard limit 2 s later: with equal limits the kernel sends SIGKILL and the student reads the memory message), virtual memory 400 MB, file size 20 MB, 256 open files, 32 processes (per-run uid only), no core files; `oom_score_adj=1000` for Python, `-500` for Node; `nice -n 10`.
   - Run limits: idle 10 min (long on purpose: `input()` / adventure reading), wall clock 30 min, terminal output 2 MB, display output 20 MB / 20,000 events, single unterminated marker 8 MB, 40 concurrent runs, Run ignored within 300 ms of the previous one.
   - A sweep every 60 s deletes files sandbox uids left in /tmp, /var/tmp, /dev/shm. `UPLOAD_BASE` is chmod 700. Run-code filenames are sanitized (`safeScriptFilename`).
-- **File uploads:** multer enforces an 8 MB per-file limit on adventure image uploads; `userId` path segments are validated (`isUnsafePathSegment`) on image fetch routes.
+- **File uploads:** pictures for adventures may have up to 25 MB and wait in a private temp folder until `imageProcessing.ts` has converted them. The file's content decides, never its extension. Everything is decoded and stored as WebP: stills at most 1920x1080, animations at most 640 px, 150 frames and about 3 MB. Orientation is applied, EXIF (location) is dropped. Not a picture, SVG/HEIC/BMP/TIFF, damaged files and pictures above 110 megapixels are refused with a `code` the browser translates.
+  - One picture is converted at a time for the whole server: decoding costs memory and CPU that student programs share. In parallel, a class uploading 256-megapixel PNGs took the server to 840 MB; now it stays around 200 to 250 MB.
+  - At most 30 pictures per account. The same name replaces the old picture. Names become code-friendly (`Süßer Drache (1).png` is `Suesser_Drache_1`), and `scene()` / `show_sprite()` apply the same rule (`imageCodeName`, in `imageProcessing.ts` and the frontend's `lib/image-names.ts`), so the original name works too.
+  - Deleting a student deletes the pictures. `userId` path segments are validated (`isUnsafePathSegment`) on image fetch routes.
 - **Untrusted student output:** students can emit display events by printing the marker; the `text/html` renderer uses `srcDoc` + empty `sandbox` (no scripts, opaque origin).
 - **AI credits:** decremented atomically (`ai_credits - 1` guarded by `> 0`), not charged when the provider key is missing, refunded on failure, and streaming stops if the student disconnects.
 - **Startup validation:** server exits immediately if `DATABASE_URL`, `GOOGLE_CLIENT_ID`, or `GOOGLE_CLIENT_SECRET` are missing (Google vars skipped when `LOCAL_AUTH=true`).

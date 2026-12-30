@@ -1,0 +1,39 @@
+export interface UploadedImage {
+  filename: string;
+  size: number;
+  version: number;
+}
+
+/** Keep in sync with MAX_UPLOAD_BYTES in artifacts/api-server/src/lib/imageProcessing.ts. */
+export const MAX_UPLOAD_MB = 25;
+
+/**
+ * The name a picture has in code: "Süßer Drache (1).png" is "Suesser_Drache_1".
+ * Keep in sync with imageCodeName in artifacts/api-server/src/lib/imageProcessing.ts.
+ */
+export function imageCodeName(filename: string): string {
+  return filename
+    .replace(/\.(jpe?g|jfif|png|gif|webp|avif|tiff?|bmp|svg|heic)$/i, '')
+    .normalize('NFC')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+    .replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9-]+/g, '_')
+    .slice(0, 40)
+    .replace(/^[_-]+|[_-]+$/g, '');
+}
+
+/** Finds the picture for scene("…") or show_sprite("…"), however the student wrote the name. */
+export function findImage(images: UploadedImage[], name: string): UploadedImage | undefined {
+  const wanted = imageCodeName(name).toLowerCase();
+  if (!wanted) return undefined;
+  return images.find((img) => imageCodeName(img.filename).toLowerCase() === wanted);
+}
+
+export function imageUrl(userId: string | undefined, image: UploadedImage): string {
+  return `/api/adventure/uploads/${userId}/${encodeURIComponent(image.filename)}?v=${image.version}`;
+}
+
+/** Window event: the student's pictures changed, so an open scene loads the list again. */
+export const IMAGES_CHANGED = 'pylearn-images-changed';
+export const imagesChanged = () => window.dispatchEvent(new Event(IMAGES_CHANGED));

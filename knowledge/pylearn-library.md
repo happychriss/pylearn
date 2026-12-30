@@ -150,7 +150,7 @@ All coordinates are in the **virtual 0–500 space** (top-left origin), scaled t
 
 ```python
 scene("forest")       # built-in: forest, cave, village, dungeon
-scene("myimage")      # custom: upload myimage.png via the Images panel
+scene("myimage")      # custom: upload a picture called myimage via the Images panel
 ```
 
 ### Sprites
@@ -163,7 +163,7 @@ move_sprite("hero", x=200, y=80, duration=0.5)  # animated move over 0.5 s
 hide_sprite("hero")                      # remove a sprite from the scene
 ```
 
-Sprites are PNG/JPG images uploaded via the Images panel, referenced by name without extension.
+Sprites are pictures (JPG, PNG, WebP, AVIF or animated GIF) uploaded via the Images panel, referenced by the name shown there. Capitals, umlauts, spaces and the extension do not matter: `"Süßer Drache.png"` finds `Suesser_Drache`.
 Images are stored per account (a teacher upload is not visible to students). Without an image the sprite is a small box with its name, so an emoji name (`show_sprite("🐉", x=200, y=200)`) works as a quick figure; the box ignores `size`. `scene()` clears sprites and `say()` messages, so call `say()` after `scene()`.
 `display_image()` needs an image file next to the program; workspace files are text, so in practice it only shows images the program wrote itself.
 
