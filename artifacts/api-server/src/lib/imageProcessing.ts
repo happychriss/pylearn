@@ -19,6 +19,8 @@ sharp.cache(false);
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_IMAGES_PER_USER = 30;
+/** Pictures the teacher shares with everyone. */
+export const MAX_SHARED_IMAGES = 100;
 const MAX_WAITING = 40;
 const TIMEOUT_SECS = 20;
 
@@ -159,13 +161,13 @@ function freeDefaultName(existing: string[]): string {
 }
 
 /** Convert an uploaded temp file and store it in `dir`. A picture with the same name is replaced. */
-export function storeImage(tempFile: string, originalName: string, dir: string): Promise<StoredImage> {
+export function storeImage(tempFile: string, originalName: string, dir: string, maxImages = MAX_IMAGES_PER_USER): Promise<StoredImage> {
   return enqueue(async () => {
     const existing = (await fs.promises.readdir(dir)).filter(isImageFile);
     const name = imageCodeName(originalName) || freeDefaultName(existing);
     const replaced = existing.filter((f) => imageCodeName(f).toLowerCase() === name.toLowerCase());
-    if (replaced.length === 0 && existing.length >= MAX_IMAGES_PER_USER) {
-      throw new ImageError("too_many", `No more than ${MAX_IMAGES_PER_USER} pictures`);
+    if (replaced.length === 0 && existing.length >= maxImages) {
+      throw new ImageError("too_many", `No more than ${maxImages} pictures`);
     }
 
     const data = await convertImage(tempFile);

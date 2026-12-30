@@ -1,4 +1,4 @@
-// Picture upload test: a student uploads good, huge, odd and broken pictures and uses them in an adventure.
+// Picture upload test: a teacher shares pictures with everyone, and a student uploads good, huge, odd and broken pictures and uses them in an adventure.
 // Usage: pnpm --filter @workspace/pylearn build && pnpm --filter @workspace/api-server build
 //        DATABASE_URL=postgres://... node artifacts/api-server/e2e/image-upload.cjs [screenshot folder]
 // Starts its own server on PORT (default 8096) with an empty upload folder. Needs Chrome (CHROME=path).
@@ -115,12 +115,59 @@ async function main() {
     await message('SVG', file('logo.svg', blob('red')), /Bildformat|picture format/);
     await message('26 MB file', file('film.gif', Buffer.alloc(26 * 1024 * 1024)), /25 MB/, false);
 
+    // ── Pictures for everyone ──
+    const asKid = { cookie: `sid_student=${sid}`, 'x-session-type': 'student' };
+    const tctx = await browser.newContext({ viewport: { width: 1400, height: 800 }, locale: 'de-DE' });
+    await tctx.addCookies([{ name: 'sid', value: admin, url: BASE }]);
+    tctx.setDefaultTimeout(15_000);
+    tctx.on('page', (p) => p.on('dialog', (d) => d.accept()));
+    const teacher = await tctx.newPage();
+    teacher.on('pageerror', (e) => { if (e.message !== 'Canceled') errors.push(`teacher: ${e.message}`); });
+    await teacher.addInitScript(() => { const d = new Date(); localStorage.setItem('pylearn-ai-privacy-check:teacher-demo', `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`); });
+    await teacher.goto(`${BASE}/admin/demo-workspace`);
+    const forAll = teacher.locator('[data-images=shared]');
+    const shareAll = (files) => forAll.locator('input[type=file]').setInputFiles(files);
+    const kidList = page.locator('[data-images=shared]');
+    check('student sees no empty list for everyone', (await kidList.count()) === 0);
+
+    const png = (color) => sharp(Buffer.from(blob(color))).resize(300).png().toBuffer();
+    await shareAll([file('Tür.png', await png('brown')), file('Süßer Drache (1).png', await png('purple')), file('geist.png', await png('white')), file('kaputt.png', 'nothing')]);
+    await teacher.getByText(/kaputt\.png: .*kein Bild/).first().waitFor();
+    check('teacher uploads several at once, the bad one is named', (await forAll.locator('span[title]').count()) === 3);
+    await kidList.getByText('Tuer', { exact: true }).waitFor();
+    check('student sees them without a reload, and has no buttons there', (await kidList.locator('span[title]').count()) === 3 && (await kidList.locator('button, input').count()) === 0);
+    if (SHOTS) { await teacher.screenshot({ path: path.join(SHOTS, 'lehrer.png') }); }
+
+    await fetch(`${BASE}/api/files`, { method: 'POST', headers: { ...json, ...asKid }, body: JSON.stringify({ filename: 'alle.py', content: 'from pylearn import scene, show_sprite\nscene("Tür")\nshow_sprite("geist", x=50, y=50, size=150)\nshow_sprite("Süßer Drache (1)", x=300, y=50, size=150)\n' }) });
+    await page.reload();
+    await page.getByText('alle.py', { exact: true }).first().click();
+    await page.waitForTimeout(2500);
+    await run();
+    await sprite('geist').waitFor();
+    check('program uses a shared picture', (await loaded('geist')) === 300 && (await page.locator('[style*="shared-images/Tuer.webp"]').count()) === 1);
+    check('own picture with the same name wins', (await sprite('Süßer Drache (1)').getAttribute('src')).includes(`/uploads/${kid.id}/`));
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'schueler.png') });
+
+    const form = new FormData();
+    form.append('image', new Blob([dragon]), 'x.png');
+    const kidPost = await fetch(`${BASE}/api/adventure/shared-images`, { method: 'POST', headers: asKid, body: form });
+    const kidDelete = await fetch(`${BASE}/api/adventure/shared-images/geist.webp`, { method: 'DELETE', headers: asKid });
+    const stranger = await fetch(`${BASE}/api/adventure/shared-images/geist.webp`);
+    check('students cannot change them, strangers cannot see them', kidPost.status === 403 && kidDelete.status === 403 && stranger.status === 401, `${kidPost.status} ${kidDelete.status} ${stranger.status}`);
+    const escape = await fetch(`${BASE}/api/adventure/shared-images/${encodeURIComponent(`../${kid.id}/Feuer.webp`)}`, { headers: asKid });
+    check('names cannot leave the shared folder', escape.status === 404, String(escape.status));
+
+    await forAll.getByText('geist', { exact: true }).hover();
+    await forAll.getByRole('button', { name: /geist/ }).click();
+    await kidList.getByText('geist', { exact: true }).waitFor({ state: 'detached' });
+    check('teacher deletes one, it disappears for the student', (await kidList.locator('span[title]').count()) === 2);
+
     const list = await (await fetch(`${BASE}/api/adventure/images`, { headers: { cookie: `sid_student=${sid}`, 'x-session-type': 'student' } })).json();
-    check('only usable pictures are stored, all small', list.length === 3 && list.every((i) => i.size < 3 * 1024 * 1024), JSON.stringify(list));
+    check('only usable pictures are stored, all small', list.filter((i) => !i.shared).length === 3 && list.every((i) => i.size < 3 * 1024 * 1024), JSON.stringify(list));
     check('no errors in the browser', errors.length === 0, errors.join(' | '));
 
     const del = await fetch(`${BASE}/api/admin/students/${kid.id}`, { method: 'DELETE', headers: { cookie: `sid=${admin}`, 'x-session-type': 'admin' } });
-    check('deleting the student deletes the pictures', del.ok && !fs.existsSync(path.join(tmp, 'store', kid.id)));
+    check('deleting the student deletes the pictures', del.ok && !fs.existsSync(path.join(tmp, 'store', kid.id)) && fs.existsSync(path.join(tmp, 'store', '_shared', 'Tuer.webp')));
   } finally {
     await browser.close();
     server.kill();

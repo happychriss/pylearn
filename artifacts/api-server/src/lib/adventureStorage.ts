@@ -9,6 +9,11 @@ export const UPLOAD_BASE = process.env.UPLOAD_DIR || (
 );
 export const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
 
+/** The teacher's pictures for the whole class. User ids are UUIDs or numbers, so nobody has this one. */
+const SHARED_FOLDER = "_shared";
+
+export const getSharedUploadDir = () => getUserUploadDir(SHARED_FOLDER);
+
 export function getUserUploadDir(userId: string): string {
   const dir = path.join(UPLOAD_BASE, userId);
   if (!fs.existsSync(dir)) {

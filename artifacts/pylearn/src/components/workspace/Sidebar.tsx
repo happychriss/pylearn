@@ -1,15 +1,13 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { useCreateFile, useDeleteFile, type LibraryFile, type ProjectFile } from '@workspace/api-client-react';
-import { FileCode, Plus, Trash2, File as FileIcon, Image, Upload, MessageCircle, Loader2, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
+import { FileCode, Plus, Trash2, File as FileIcon, MessageCircle, Loader2, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { ImagesPanel } from './ImagesPanel';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from '../ui/dialog';
-import { toast } from '@/hooks/use-toast';
 import { shadowedModuleName } from '@/lib/module-names';
-import { getSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
-import { imageCodeName, imagesChanged, MAX_UPLOAD_MB, type UploadedImage } from '@/lib/image-names';
 import { matchesFileSearch, SHOW_PREFIX, teacherFileSections } from '@/lib/teacher-files';
 
 interface SidebarProps {
@@ -19,11 +17,11 @@ interface SidebarProps {
   /** Teacher workspace only: groups the list and offers the original text of library files. */
   library?: LibraryFile[];
   onResetFile?: (file: ProjectFile) => Promise<void>;
+  /** Teacher workspace only: upload and delete the pictures for everyone. */
+  canShareImages?: boolean;
 }
 
-const UPLOAD_ERRORS = ['too_large', 'too_many_pixels', 'not_an_image', 'unsupported', 'broken', 'too_many', 'busy'];
-
-export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile }: SidebarProps) {
+export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile, canShareImages }: SidebarProps) {
   const { t } = useTranslation();
   const { openFiles, activeFileId, setActiveFile, liveText, unsaved } = useWorkspaceStore();
   const createFile = useCreateFile();
@@ -54,75 +52,6 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   const [search, setSearch] = useState('');
   const isSearching = !!library && search.trim() !== '';
   const [resetTarget, setResetTarget] = useState<ProjectFile | null>(null);
-  const [images, setImages] = useState<UploadedImage[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-
-  const fetchImages = async () => {
-    try {
-      const res = await fetch('/api/adventure/images', {
-        credentials: 'include',
-        headers: { 'X-Session-Type': getSessionType() },
-      });
-      if (res.ok) setImages(await res.json());
-    } catch {}
-  };
-
-  useEffect(() => { fetchImages(); }, []);
-
-  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // Say so at once instead of after minutes of uploading on weak Wi-Fi.
-    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
-      toast({ title: t('sidebar.upload_fail'), description: t('sidebar.upload_error_too_large'), variant: 'destructive' });
-      e.target.value = '';
-      return;
-    }
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append('image', file);
-      const res = await fetch('/api/adventure/images', {
-        method: 'POST',
-        body: formData,
-        credentials: 'include',
-        headers: { 'X-Session-Type': getSessionType() },
-        signal: AbortSignal.timeout(3 * 60_000),
-      });
-      if (res.ok) {
-        const saved: UploadedImage = await res.json();
-        toast({ title: t('sidebar.upload_success'), description: t('sidebar.upload_success_desc', { name: imageCodeName(saved.filename) }) });
-        fetchImages();
-        imagesChanged();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        const known = UPLOAD_ERRORS.includes(err.code) ? err.code : 'failed';
-        toast({ title: t('sidebar.upload_fail'), description: t(`sidebar.upload_error_${known}`), variant: 'destructive' });
-      }
-    } catch {
-      toast({ title: t('sidebar.upload_fail'), description: t('sidebar.network_error'), variant: 'destructive' });
-    } finally {
-      setUploading(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
-    }
-  };
-
-  const handleDeleteImage = async (filename: string) => {
-    if (!confirm(t('sidebar.delete_image_confirm', { filename }))) return;
-    try {
-      const res = await fetch(`/api/adventure/images/${encodeURIComponent(filename)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: { 'X-Session-Type': getSessionType() },
-      });
-      if (res.ok) {
-        setImages(prev => prev.filter(img => img.filename !== filename));
-        imagesChanged();
-        toast({ title: t('sidebar.deleted'), description: t('sidebar.deleted_desc', { filename }) });
-      }
-    } catch {}
-  };
 
   const handleCreate = async () => {
     if (!newFilename) return;
@@ -399,40 +328,8 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
         </DialogContent>
       </Dialog>
 
-      {/* Images section — hidden in chat mode */}
-      {aiMode !== 'chat' && <div className="border-t border-border shrink-0">
-        <div className="p-4 flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-sidebar-foreground/70">{t('sidebar.images')}</h2>
-          <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleUploadImage} />
-          <Button variant="ghost" size="icon" className="w-6 h-6 hover:bg-sidebar-accent" onClick={() => imageInputRef.current?.click()} disabled={uploading} title={t('ui.upload_image')}>
-            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-          </Button>
-        </div>
-        {images.length > 0 && (
-          <div className="px-2 pb-2 space-y-1 max-h-40 overflow-y-auto">
-            {images.map(img => (
-              <div key={img.filename} className="flex items-center justify-between px-3 py-2 rounded-lg text-sidebar-foreground hover:bg-sidebar-accent group">
-                <div className="flex items-center gap-2 overflow-hidden">
-                  <Image className="w-4 h-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm" title={img.filename}>{imageCodeName(img.filename)}</span>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="w-6 h-6 opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => handleDeleteImage(img.filename)}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-        {images.length === 0 && (
-          <p className="px-4 pb-2 text-xs text-muted-foreground">{t('sidebar.no_images')}</p>
-        )}
-        <div className="h-3 shrink-0" />
-      </div>}
+      {/* Hidden in chat mode */}
+      {aiMode !== 'chat' && <ImagesPanel canShare={canShareImages} />}
     </div>
   );
 }

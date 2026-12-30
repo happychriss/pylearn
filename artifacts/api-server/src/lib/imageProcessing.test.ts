@@ -144,6 +144,7 @@ test("a student cannot store endless pictures, but can still replace one", async
   for (let i = 0; i < MAX_IMAGES_PER_USER; i++) await storeImage(red, `p${i}.png`, user);
   await assert.rejects(storeImage(red, "more.png", user), fails("too_many"));
   await storeImage(red, "p3.png", user);
+  await storeImage(red, "more.png", user, MAX_IMAGES_PER_USER + 1); // the shared store has more room
 });
 
 test("HEIC is recognised as unsupported, AVIF as fine", () => {

@@ -19,6 +19,7 @@ import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand,
 import { usePtySession } from '@/hooks/use-pty-session';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { useSharedFiles } from '@/hooks/use-shared-files';
+import { imagesChanged } from '@/lib/image-names';
 import { forgetDrafts } from '@/lib/shared-files';
 import { useDisplayEvents } from '@/hooks/use-display-events';
 import { isAiMode, useDailyAiPrivacyCheck } from '@/hooks/use-daily-ai-privacy-check';
@@ -190,10 +191,11 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     const offCredits = on('credits-changed', () => refetchProfile());
     const off5 = on('ai-mode-changed', (msg: Record<string, unknown>) => setPendingModeChange((msg.mode as string) || 'updated'));
     const off6 = on('cheatsheet-updated', () => refetchSheets());
+    const offImages = on('images-changed', imagesChanged);
     const off7 = on('session-terminated', (msg: Record<string, unknown>) => {
       setSessionTerminatedReason((msg.reason as string) || 'kicked');
     });
-    return () => { off1(); off2(); off3(); off5(); off6(); off7(); offCredits(); };
+    return () => { off1(); off2(); off3(); off5(); off6(); off7(); offCredits(); offImages(); };
   }, [on, queryClient, refetchSheets, refetchProfile]);
 
   if (isLoading) {
@@ -548,6 +550,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                       <Sidebar
                         onFileSelect={() => {}}
                         aiMode={aiConfig?.mode}
+                        canShareImages={isTeacherDemo}
                         library={isTeacherDemo ? library : undefined}
                         onResetFile={handleResetFile}
                       />
