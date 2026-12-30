@@ -21,7 +21,7 @@ export function imageCodeName(filename: string): string {
     .replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9-]+/g, '_')
-    .slice(0, 40)
+    .slice(0, 80)
     .replace(/^[_-]+|[_-]+$/g, '');
 }
 
@@ -32,7 +32,9 @@ export function imageCodeName(filename: string): string {
 export function findImage(images: UploadedImage[], name: string): UploadedImage | undefined {
   const wanted = imageCodeName(name).toLowerCase();
   if (!wanted) return undefined;
-  return images.find((img) => imageCodeName(img.filename).toLowerCase() === wanted);
+  // Pictures uploaded before the limit was raised have their names cut after 40 letters.
+  return images.find((img) => imageCodeName(img.filename).toLowerCase() === wanted)
+    ?? images.find((img) => wanted.length > 40 && imageCodeName(img.filename).toLowerCase() === imageCodeName(wanted.slice(0, 40)));
 }
 
 export function imageUrl(userId: string | undefined, image: UploadedImage): string {

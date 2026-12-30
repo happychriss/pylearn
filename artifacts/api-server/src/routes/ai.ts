@@ -1,23 +1,16 @@
 import { Router, type IRouter } from "express";
 import { jsonrepair } from "jsonrepair";
 import { eq, and, gt, sql } from "drizzle-orm";
-import { db, filesTable, aiConfigTable, usersTable, studentAccountsTable } from "@workspace/db";
+import { db, filesTable, usersTable, studentAccountsTable } from "@workspace/db";
 import { collab } from "../lib/collab";
+import { getAiConfig } from "../lib/ai-config";
 import { AiChatBody, AcceptSuggestionBody, AcceptSuggestionResponse } from "@workspace/api-zod";
 import { buildSystemPrompt, buildConversation } from "../lib/ai-prompt";
-import { resolveApiKey, streamFromProvider } from "../lib/ai-provider";
+import { AnswerTooLongError, resolveApiKey, streamFromProvider } from "../lib/ai-provider";
 import { applyChanges, type RawChange } from "../lib/suggestion-apply";
 import { readSuggestionBlock } from "../lib/suggestion-block";
 
 const router: IRouter = Router();
-
-async function getAiConfig() {
-  let [config] = await db.select().from(aiConfigTable);
-  if (!config) {
-    [config] = await db.insert(aiConfigTable).values({}).returning();
-  }
-  return config;
-}
 
 router.get("/ai/student-config", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) {
@@ -52,7 +45,9 @@ function extractSuggestion(
 ): { text: string; suggestion: SuggestionPayload | null; error?: string } {
   const tryResolve = (payload: unknown, cleanText: string) => {
     const raw = payload as RawSuggestionPayload | null;
-    if (!raw?.explanation) return null;
+    if (typeof raw?.explanation !== "string" || !raw.explanation) return null;
+    // The answer comes from the AI: a file name that is not text would break the page.
+    const file = typeof raw.file === "string" ? raw.file : filename;
 
     // Preferred: the AI returns the complete updated file. No anchor matching, so this
     // can never fail with "could not find" / ambiguous-line errors.
@@ -60,7 +55,7 @@ function extractSuggestion(
     if (typeof fullFile === "string" && fullFile.trim().length > 0) {
       return {
         suggestion: {
-          file: raw.file ?? filename,
+          file,
           newContent: fullFile,
           explanation: raw.explanation,
         },
@@ -74,7 +69,7 @@ function extractSuggestion(
       if (!result.ok) return { error: result.error, cleanText };
       return {
         suggestion: {
-          file: raw.file ?? filename,
+          file,
           newContent: result.result,
           explanation: raw.explanation,
         },
@@ -108,22 +103,8 @@ function extractSuggestion(
     } catch { /* fall through */ }
   }
 
-  // Last-resort: single ```python block → full-file replacement (no old_text validation possible)
-  const pythonFences = [...fullText.matchAll(/```python\s*\n([\s\S]*?)\n```/g)];
-  if (pythonFences.length === 1) {
-    const newContent = pythonFences[0][1].trim();
-    if (newContent.includes('\n')) {
-      return {
-        text: fullText.slice(0, pythonFences[0].index).trim(),
-        suggestion: {
-          file: filename,
-          newContent,
-          explanation: "(Extracted from code block — full file replacement)",
-        },
-      };
-    }
-  }
-
+  // A plain ```python block stays part of the explanation. It is often only a short example,
+  // and offering it as the new file would replace the student's whole program.
   return { text: fullText, suggestion: null };
 }
 
@@ -142,14 +123,14 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
   const config = await getAiConfig();
 
   if (config.mode === "off") {
-    res.status(403).json({ error: "AI assistance is currently disabled by the teacher." });
+    res.status(403).json({ code: "ai_off", error: "AI assistance is currently disabled by the teacher." });
     return;
   }
 
   // Fail fast if the provider key is missing — BEFORE charging a credit, so a
   // misconfiguration never costs the student a credit for a non-answer.
   if (config.provider !== "openai" && !resolveApiKey(config)) {
-    res.status(503).json({ error: "AI is not configured correctly. Please tell your teacher." });
+    res.status(503).json({ code: "not_configured", error: "AI is not configured correctly. Please tell your teacher." });
     return;
   }
 
@@ -165,7 +146,7 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
         .where(and(eq(studentAccountsTable.id, req.user.id), gt(studentAccountsTable.aiCredits, 0)))
         .returning({ id: studentAccountsTable.id });
       if (decremented.length === 0) {
-        res.status(403).json({ error: "No credits remaining. Contact your teacher for more credits." });
+        res.status(403).json({ code: "no_credits", error: "No credits remaining. Contact your teacher for more credits." });
         return;
       }
       chargedAccountId = req.user.id;
@@ -203,7 +184,8 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
   // Stop pulling from the provider if the student closes the tab mid-answer —
   // otherwise we keep consuming (and paying for) tokens with nowhere to send them.
   let clientGone = false;
-  req.on("close", () => { clientGone = true; });
+  // (res, not req: the request itself is "closed" as soon as its body has been read.)
+  res.on("close", () => { clientGone = true; });
   const shouldStop = () => clientGone || res.writableEnded;
 
   try {
@@ -217,7 +199,7 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
 
     // Suggestion extraction only applies to agent mode.
     // In suggestion mode the AI returns plain code blocks for copy/paste — no diff widget.
-    if (config.mode === "agent") {
+    if (config.mode === "agent" && !clientGone) {
       const fileContext = parsed.data.fileContext ?? '';
       const filename = parsed.data.filename ?? 'file.py';
       const { text, suggestion, error } = extractSuggestion(fullContent, fileContext, filename);
@@ -236,9 +218,13 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
   } catch (err: unknown) {
     // The student got no usable answer — give the credit back.
     await refundCredit();
+    // Provider errors are English and can name the key: they belong in the log, not in the chat.
+    console.error("[ai] answer failed:", err);
     if (!res.writableEnded) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      res.write(`data: ${JSON.stringify({ type: "text", content: `Error: ${message}` })}\n\n`);
+      const content = err instanceof AnswerTooLongError
+        ? "\n\n⚠ Die Antwort war zu lang und wurde abgeschnitten. Frag bitte nach einem kleineren Schritt."
+        : "\n\n⚠ Die KI antwortet gerade nicht. Versuch es gleich noch einmal oder sag deiner Lehrkraft Bescheid.";
+      res.write(`data: ${JSON.stringify({ type: "text", content })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
       res.end();
     }

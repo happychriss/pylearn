@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 
@@ -16,6 +17,7 @@ export default function NotFound() {
           <p className="mt-4 text-sm text-gray-600">
             {t('not_found.hint')}
           </p>
+          <Button asChild className="mt-6 rounded-xl"><a href="/">{t('not_found.home')}</a></Button>
         </CardContent>
       </Card>
     </div>

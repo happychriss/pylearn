@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { t } from '@/lib/i18n';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import Plotly from 'plotly.js-basic-dist-min';
 import { useAuth } from '@workspace/auth-web';
 import { Image, Trash2 } from 'lucide-react';
@@ -35,6 +36,9 @@ function normalizeTitles(layout: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+// A drawing or chart the browser cannot show, usually because of an odd number in the program.
+const RENDER_FAILED = <p className="p-3 text-sm text-red-700">{t('ui.render_failed')}</p>;
+
 function PlotlyRenderer({ data }: RendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -56,12 +60,23 @@ function PlotlyRenderer({ data }: RendererProps) {
         plot_bgcolor: 'white',
         font: { color: '#0f172a' },
         legend: { font: { color: '#0f172a' }, ...(layout.legend ?? {}) },
-        margin: { t: 40, r: 20, b: 40, l: 50 },
+        margin: { t: 40, r: 20, b: 40, l: 50, ...(layout.margin ?? {}) },
+        // Long names under the bars get the room they need.
+        xaxis: { automargin: true, ...(layout.xaxis ?? {}) },
+        yaxis: { automargin: true, ...(layout.yaxis ?? {}) },
       },
-      { responsive: true, displayModeBar: false }
+      { displayModeBar: false }
     );
 
-    return () => { Plotly.purge(container); };
+    // The panel changes its width without the window doing so, e.g. when the AI panel opens.
+    let width = container.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (container.clientWidth === 0 || container.clientWidth === width) return;
+      width = container.clientWidth;
+      void Plotly.Plots.resize(container);
+    });
+    observer.observe(container);
+    return () => { observer.disconnect(); Plotly.purge(container); };
   }, [data]);
 
   return <div ref={containerRef} className="w-full min-h-[300px]" />;
@@ -71,7 +86,7 @@ function PlotlyRenderer({ data }: RendererProps) {
 
 function CanvasRenderer({ data }: RendererProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasData = data as { commands: Array<Record<string, unknown>>; width: number; height: number };
+  const canvasData = (data ?? {}) as { commands: Array<Record<string, unknown>>; width: number; height: number };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -108,7 +123,7 @@ function CanvasRenderer({ data }: RendererProps) {
 
         case 'circle': {
           ctx.beginPath();
-          ctx.arc(cmd.cx as number, cmd.cy as number, cmd.r as number, 0, Math.PI * 2);
+          ctx.arc(cmd.cx as number, cmd.cy as number, Math.max(0, Number(cmd.r) || 0), 0, Math.PI * 2);
           if (cmd.fill) {
             ctx.fillStyle = cmd.color as string || '#000';
             ctx.fill();
@@ -351,7 +366,10 @@ function SpriteElement({ name, pos, sx, effectiveUserId, images }: SpriteElement
           src={imageUrl(effectiveUserId, uploadedSprite)}
           alt={name}
           className="object-contain drop-shadow-lg"
-          style={{ maxWidth: sx(pos.size ?? DEFAULT_SPRITE_SIZE), maxHeight: sx(pos.size ?? DEFAULT_SPRITE_SIZE) }}
+          style={pos.size === undefined
+            ? { maxWidth: sx(DEFAULT_SPRITE_SIZE), maxHeight: sx(DEFAULT_SPRITE_SIZE) }
+            // With a size, small pictures grow to it as well.
+            : { width: sx(pos.size), height: sx(pos.size), objectPosition: 'left top' }}
         />
       ) : (
         <div className="bg-white/20 backdrop-blur-sm rounded-lg px-3 py-2 text-white text-sm border border-white/30 shadow-lg">
@@ -404,7 +422,17 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
     fetchImages();
     window.addEventListener(IMAGES_CHANGED, fetchImages);
     return () => window.removeEventListener(IMAGES_CHANGED, fetchImages);
-  }, [adventureState.background, adventureState.generation, overrideUserId]);
+  }, [adventureState.generation, overrideUserId]);
+
+  // A background nobody knows yet: maybe the picture is new. Asked once per name, because a
+  // program can change the scene many times a second.
+  const askedFor = useRef(new Set<string>());
+  useEffect(() => {
+    const bg = adventureState.background;
+    if (!bg || BUILT_IN_BACKGROUNDS[bg.toLowerCase().trim()] || findImage(images, bg) || askedFor.current.has(bg)) return;
+    askedFor.current.add(bg);
+    fetchImages();
+  }, [adventureState.background, images]);
 
   const getBackgroundStyle = (): React.CSSProperties => {
     const bg = adventureState.background;
@@ -444,7 +472,8 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
   }, [adventureState.messages.length]);
 
   useEffect(() => {
-    if (adventureState.question) {
+    // Never pull somebody out of the program they are typing.
+    if (adventureState.question && !document.activeElement?.closest('.monaco-editor')) {
       immersiveInputRef.current?.focus();
     }
   }, [adventureState.question]);
@@ -460,10 +489,15 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
     setInputValue('');
   }, [onInput, inputValue, adventureState.question]);
 
+  // Labels at the top (a score) stay readable: the story starts below them.
+  const storyTop = Math.min(containerSize.height * 0.35, Math.max(0, ...Object.values(adventureState.texts)
+    .filter((label) => label.y < 80)
+    .map((label) => sy(label.y) + label.size * 1.5 + 4)));
+
   return (
     <div ref={containerRef} className="h-full relative overflow-hidden" style={getBackgroundStyle()}>
       {/* Background / scene label — top-left badge, hidden once story messages appear */}
-      {adventureState.background && adventureState.messages.length === 0 && (
+      {adventureState.background && adventureState.messages.length === 0 && Object.keys(adventureState.texts).length === 0 && (
         <div className="absolute top-3 left-3 z-10">
           <span className="bg-black/40 backdrop-blur-sm text-white/80 text-xs px-2.5 py-1 rounded-full border border-white/10">
             {adventureState.background}
@@ -487,7 +521,7 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
       {Object.entries(adventureState.texts).map(([name, t]) => (
         <div
           key={name}
-          className="absolute"
+          className="absolute z-20 pointer-events-none"
           style={{
             left: sx(t.x),
             top: sy(t.y),
@@ -507,7 +541,7 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
 
       {/* Story messages (say) — top overlay, scrolls to latest */}
       {adventureState.messages.length > 0 && (
-        <div className="absolute top-0 left-0 right-0 z-20 p-3">
+        <div className="absolute left-0 right-0 z-10 p-3" style={{ top: storyTop }}>
           <div
             ref={messagesScrollRef}
             className="rounded-xl px-4 py-3 max-h-48 overflow-y-auto space-y-1"
@@ -556,7 +590,8 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
               }}
             >{adventureState.question.text}</p>
           </div>
-          <form onSubmit={handleImmersiveSubmit}>
+          {/* A watching teacher sees the question but cannot answer it. */}
+          {onInput && <form onSubmit={handleImmersiveSubmit}>
             <div className="rounded-xl overflow-hidden"
               style={{ background: 'rgba(10, 15, 30, 0.55)', backdropFilter: 'blur(12px)', border: '1px solid rgba(255,255,255,0.15)' }}>
               <input
@@ -569,7 +604,7 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
                 autoComplete="off"
               />
             </div>
-          </form>
+          </form>}
         </div>
       )}
     </div>
@@ -619,7 +654,7 @@ export function OutputPanel({
                 const Renderer = getRenderer(msg.mime);
                 return (
                   <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
-                    <Renderer data={msg.data} mime={msg.mime} />
+                    <ErrorBoundary key={String(msg.key)} fallback={RENDER_FAILED}><Renderer data={msg.data} mime={msg.mime} /></ErrorBoundary>
                   </div>
                 );
               })}
@@ -628,11 +663,13 @@ export function OutputPanel({
         )}
         {/* Adventure scene takes the rest */}
         <div className="flex-1 overflow-hidden">
-          <SceneRenderer
-            adventureState={adventureState}
-            overrideUserId={overrideUserId}
-            onInput={onInput}
-          />
+          <ErrorBoundary key={adventureState.generation} fallback={RENDER_FAILED}>
+            <SceneRenderer
+              adventureState={adventureState}
+              overrideUserId={overrideUserId}
+              onInput={onInput}
+            />
+          </ErrorBoundary>
         </div>
       </div>
     );
@@ -685,7 +722,7 @@ export function OutputPanel({
           const Renderer = getRenderer(msg.mime);
           return (
             <div key={msg.key ?? msg.id ?? i} className="rounded-lg overflow-hidden bg-white border border-green-100 shadow-sm">
-              <Renderer data={msg.data} mime={msg.mime} />
+              <ErrorBoundary fallback={RENDER_FAILED}><Renderer data={msg.data} mime={msg.mime} /></ErrorBoundary>
             </div>
           );
         })}

@@ -56,7 +56,7 @@ export function imageCodeName(filename: string): string {
     .replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-zA-Z0-9-]+/g, "_")
-    .slice(0, 40)
+    .slice(0, 80)
     .replace(/^[_-]+|[_-]+$/g, "");
 }
 

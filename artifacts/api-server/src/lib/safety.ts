@@ -13,11 +13,35 @@ export function safeScriptFilename(name: unknown, fallback = "script.py"): strin
   if (typeof name !== "string") return fallback;
   // Take the basename only — split on both slash styles and keep the last segment.
   let base = name.replace(/\\/g, "/").split("/").pop() ?? "";
-  // Allow only filename-safe characters; everything else becomes "_".
-  base = base.replace(/[^a-zA-Z0-9._-]/g, "_");
+  // Letters of any language (so "import rätsel" works) and digits; everything else becomes "_".
+  // NFKC is what Python uses for names in an import.
+  base = base.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}._-]/gu, "_");
   // Strip leading dots so "..", "...", ".hidden" can't sneak through.
   base = base.replace(/^\.+/, "");
+  if (base.length > 100) {
+    const ext = /\.[^.]{1,10}$/.exec(base)?.[0] ?? "";
+    base = [...base.slice(0, base.length - ext.length)].slice(0, 80).join("") + ext;
+  }
   return base.length > 0 ? base : fallback;
+}
+
+/**
+ * Names on disk for all files of one run. Different files never share a name: the program
+ * being run comes first, then files whose name needed no change, and the rest get a number.
+ */
+export function runFilenames(names: string[], activeName: string): { names: string[]; activeIndex: number } {
+  const safe = names.map((n) => safeScriptFilename(n));
+  const activeIndex = names.indexOf(activeName);
+  const rank = (i: number) => (i === activeIndex ? 0 : safe[i] === names[i] ? 1 : 2);
+  const order = names.map((_, i) => i).sort((a, b) => rank(a) - rank(b) || a - b);
+  const used = new Set<string>();
+  for (const i of order) {
+    let name = safe[i];
+    for (let n = 2; used.has(name); n++) name = safe[i].replace(/(\.[^.]*)?$/, `_${n}$1`);
+    used.add(name);
+    safe[i] = name;
+  }
+  return { names: safe, activeIndex };
 }
 
 /**
@@ -44,10 +68,13 @@ export function isUnsafePathSegment(seg: unknown): boolean {
  * "http://…", non-string) collapses to "/".
  */
 export function getSafeReturnTo(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
-    return "/";
-  }
-  return value;
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  // Read it the way a browser does: "/\\evil.com" and "/<tab>/evil.com" lead to another site too.
+  const base = "http://same-origin.invalid";
+  let url: URL;
+  try { url = new URL(value, base); } catch { return "/"; }
+  if (url.origin !== base || url.pathname.startsWith("//")) return "/";
+  return url.pathname + url.search + url.hash;
 }
 
 /**

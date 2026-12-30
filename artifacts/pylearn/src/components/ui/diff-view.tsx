@@ -109,7 +109,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject }: DiffVi
       </div>
 
       <div className="p-3 text-sm text-foreground">
-        <p className="mb-2 opacity-90">{suggestion.explanation}</p>
+        <p className="mb-2 opacity-90">{String(suggestion.explanation)}</p>
 
         <div className="rounded-md overflow-hidden border border-border font-mono text-xs bg-slate-950 text-slate-50 max-h-72 overflow-y-auto">
           {hasChanges ? (
@@ -151,7 +151,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject }: DiffVi
         </div>
       </div>
 
-      <div className="px-3 py-2 bg-muted/30 border-t border-border flex gap-2 justify-end">
+      <div className="px-3 py-2 bg-muted/30 border-t border-border flex flex-wrap gap-2 justify-end">
         <Button
           variant="outline"
           size="sm"

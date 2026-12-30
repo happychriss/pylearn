@@ -1,30 +1,21 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import path from "path";
 import cors from "cors";
-import compression from "compression";
 import cookieParser from "cookie-parser";
 import { authMiddleware } from "./middlewares/authMiddleware";
 import router from "./routes";
+import { compressedAssets } from "./lib/compressed-assets";
 
 const app: Express = express();
 
 // Allow only the configured deployment origin (APP_URL in prod, localhost in dev)
 const allowedOrigin = process.env.APP_URL ?? "http://localhost:8080";
 app.use(cors({ credentials: true, origin: allowedOrigin }));
-app.use(cookieParser());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true }));
-app.use(authMiddleware);
 
-app.use("/api", router);
-
-// In production, serve the built SPA frontend
+// The page itself comes before the login check: it must load even while the database wakes up.
+const staticDir = path.resolve(__dirname, "..", "..", "pylearn", "dist", "public");
 if (process.env.NODE_ENV === "production") {
-  const staticDir = path.resolve(__dirname, "..", "..", "pylearn", "dist", "public");
-  // The app bundle is several MB; gzip cuts it to roughly a quarter, which matters on
-  // weak Wi-Fi. Only the static files are compressed (registered after /api),
-  // so streamed AI answers and WebSockets are never buffered by the compressor.
-  app.use(compression());
+  app.use(compressedAssets(staticDir));
   // Versioned assets (content-hashed filenames) can be cached indefinitely.
   // Everything else (including index.html) must not be cached so browsers
   // always fetch the latest entry point after a deploy.
@@ -37,12 +28,23 @@ if (process.env.NODE_ENV === "production") {
       }
     },
   }));
-  // SPA fallback: serve index.html for any non-API route
-  app.get("/{*path}", (_req, res) => {
+  // SPA fallback: index.html for every page address. A missing asset (an old tab after a
+  // deploy) and unknown API addresses must stay errors instead of answering with HTML.
+  app.get("/{*path}", (req, res, next) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) return next();
+    if (req.path.startsWith("/assets/")) { res.sendStatus(404); return; }
     res.setHeader("Cache-Control", "no-store");
     res.sendFile(path.join(staticDir, "index.html"));
   });
 }
+
+app.use(cookieParser());
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true }));
+app.use(authMiddleware);
+
+app.use("/api", router);
+app.use("/api", (_req, res) => { res.status(404).json({ error: "Not found" }); });
 
 // Central error handler — Express 5 forwards async route rejections here. Without
 // it an unhandled error in a route leaks a stack trace / hangs the request.
@@ -50,6 +52,12 @@ if (process.env.NODE_ENV === "production") {
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error("[unhandled]", err);
   if (res.headersSent) return;
+  // Broken JSON, a body that is too big: the sender's mistake.
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    res.status(status).json({ error: "Invalid request" });
+    return;
+  }
   res.status(500).json({ error: "Internal server error" });
 });
 

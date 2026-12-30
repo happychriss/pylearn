@@ -51,6 +51,15 @@ export interface AdventureState {
 const MAX_STORY_MESSAGES = 200;
 const MAX_DISPLAY_MESSAGES = 50;
 
+const MAX_SCENE_ITEMS = 300; // figures or labels with different names
+
+/** Put one item into the scene; when there are too many, the oldest one goes. */
+function withItem<T>(items: Record<string, T>, name: string, item: T): Record<string, T> {
+  const next = { ...items, [name]: item };
+  if (!(name in items) && Object.keys(next).length > MAX_SCENE_ITEMS) delete next[Object.keys(next)[0]];
+  return next;
+}
+
 const INITIAL_ADVENTURE: AdventureState = {
   background: null,
   sprites: {},
@@ -80,7 +89,7 @@ export function useDisplayEvents(filterUserId?: string) {
       if (filterUserIdRef.current && msg.userId !== filterUserIdRef.current) return;
 
       const event = msg.event as DisplayMessage;
-      if (!event?.mime) return;
+      if (typeof event?.mime !== 'string' || event.data === null || event.data === undefined) return;
 
       if (activeTabRef.current !== 'output') {
         setHasNewEvent(true);
@@ -93,7 +102,7 @@ export function useDisplayEvents(filterUserId?: string) {
           case 'scene':
             setAdventureState((prev) => ({
               ...prev,
-              background: data.name as string,
+              background: String(data.name ?? ''),
               sprites: {},   // clear sprites — each scene starts with a fresh cast
               messages: [],
               question: null,
@@ -103,14 +112,11 @@ export function useDisplayEvents(filterUserId?: string) {
           case 'show':
             setAdventureState((prev) => ({
               ...prev,
-              sprites: {
-                ...prev.sprites,
-                [data.sprite as string]: {
-                  x: data.x as number,
-                  y: data.y as number,
-                  size: data.size as number | undefined,
-                },
-              },
+              sprites: withItem(prev.sprites, String(data.sprite), {
+                x: data.x as number,
+                y: data.y as number,
+                size: data.size as number | undefined,
+              }),
             }));
             break;
           case 'move':
@@ -118,17 +124,14 @@ export function useDisplayEvents(filterUserId?: string) {
               const existing = prev.sprites[data.sprite as string];
               return {
                 ...prev,
-                sprites: {
-                  ...prev.sprites,
-                  [data.sprite as string]: {
-                    x: data.x as number,
-                    y: data.y as number,
-                    duration: (data.duration as number) || 0,
-                    size: existing?.size,
-                    fromX: existing?.x,
-                    fromY: existing?.y,
-                  },
-                },
+                sprites: withItem(prev.sprites, String(data.sprite), {
+                  x: data.x as number,
+                  y: data.y as number,
+                  duration: (data.duration as number) || 0,
+                  size: existing?.size,
+                  fromX: existing?.x,
+                  fromY: existing?.y,
+                }),
               };
             });
             break;
@@ -144,7 +147,7 @@ export function useDisplayEvents(filterUserId?: string) {
             setAdventureState((prev) => ({
               ...prev,
               messages: [...prev.messages, {
-                text: data.text as string,
+                text: String(data.text ?? ''),
                 color: data.color as string | undefined,
                 size: data.size as number | undefined,
                 background: data.background as string | undefined,
@@ -155,7 +158,7 @@ export function useDisplayEvents(filterUserId?: string) {
             setAdventureState((prev) => ({
               ...prev,
               question: {
-                text: data.prompt as string,
+                text: String(data.prompt ?? ''),
                 color: data.color as string | undefined,
                 size: data.size as number | undefined,
                 background: data.background as string | undefined,
@@ -167,11 +170,11 @@ export function useDisplayEvents(filterUserId?: string) {
             setAdventureState((prev) => ({ ...prev, question: null }));
             break;
           case 'show_text': {
-            const name = data.name as string;
+            const name = String(data.name);
             setAdventureState((prev) => {
               const existing = prev.texts[name];
               const merged: TextState = {
-                text: data.text as string,
+                text: String(data.text ?? ''),
                 x: (data.x as number | undefined) ?? existing?.x ?? 0,
                 y: (data.y as number | undefined) ?? existing?.y ?? 0,
                 size: (data.size as number | undefined) ?? existing?.size ?? 20,
@@ -180,7 +183,7 @@ export function useDisplayEvents(filterUserId?: string) {
                   ? (data.background as string | null)
                   : (existing?.background ?? null),
               };
-              return { ...prev, texts: { ...prev.texts, [name]: merged } };
+              return { ...prev, texts: withItem(prev.texts, name, merged) };
             });
             break;
           }

@@ -28,6 +28,7 @@ import {
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
 import { requireAdmin } from "../middlewares/requireAdmin";
+import { getAiConfig } from "../lib/ai-config";
 import { syncTeacherLibrary, TEACHER_DEMO_ID } from "../lib/teacher-library";
 import { generateLoginNames } from "../lib/login-names";
 
@@ -265,6 +266,10 @@ router.delete("/admin/students/:id", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
   const studentId = req.params.id;
+  if (studentId === TEACHER_DEMO_ID) {
+    res.status(400).json({ error: "This is the teacher's own workspace" });
+    return;
+  }
 
   const [account] = await db
     .select()
@@ -361,16 +366,18 @@ router.get("/admin/ai-library-ref", async (req, res): Promise<void> => {
   res.json({ content: PYLEARN_LIBRARY_REFERENCE });
 });
 
+/** Shown as set only while it works: a key typed into the dashboard is gone after a restart. */
+function maskedKey(config: { apiKey: string | null }): string | null {
+  const key = config.apiKey?.startsWith("ENV:") ? process.env[config.apiKey.slice(4)] : config.apiKey;
+  return key ? "********" : null;
+}
+
 router.get("/admin/ai-config", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
-  let [config] = await db.select().from(aiConfigTable);
+  const config = await getAiConfig();
 
-  if (!config) {
-    [config] = await db.insert(aiConfigTable).values({}).returning();
-  }
-
-  const safeConfig = { ...config, apiKey: config.apiKey ? "********" : null };
+  const safeConfig = { ...config, apiKey: maskedKey(config) };
   res.json(GetAiConfigResponse.parse(safeConfig));
 });
 
@@ -383,17 +390,17 @@ router.put("/admin/ai-config", async (req, res): Promise<void> => {
     return;
   }
 
-  let [config] = await db.select().from(aiConfigTable);
-
-  if (!config) {
-    [config] = await db.insert(aiConfigTable).values({}).returning();
-  }
+  const config = await getAiConfig();
 
   const updateData: Record<string, string> = {};
   if (parsed.data.provider !== undefined) updateData.provider = parsed.data.provider;
   if (parsed.data.mode !== undefined) updateData.mode = parsed.data.mode;
-  if (parsed.data.apiKey !== undefined && parsed.data.apiKey !== null) {
-    if (parsed.data.apiKey && !parsed.data.apiKey.startsWith("ENV:")) {
+  if (parsed.data.provider !== undefined && parsed.data.provider !== config.provider) {
+    // Every provider has a key of its own. Never send the old provider's key to the new one.
+    updateData.apiKey = `ENV:AI_API_KEY_${parsed.data.provider.toUpperCase()}`;
+  }
+  if (parsed.data.apiKey) {
+    if (!parsed.data.apiKey.startsWith("ENV:")) {
       const envName = `AI_API_KEY_${(parsed.data.provider || config.provider).toUpperCase()}`;
       process.env[envName] = parsed.data.apiKey;
       updateData.apiKey = `ENV:${envName}`;
@@ -418,7 +425,7 @@ router.put("/admin/ai-config", async (req, res): Promise<void> => {
     broadcastToStudents({ type: "ai-mode-changed", mode: updated.mode });
   }
 
-  const safeUpdated = { ...updated, apiKey: updated.apiKey ? "********" : null };
+  const safeUpdated = { ...updated, apiKey: maskedKey(updated) };
   res.json(UpdateAiConfigResponse.parse(safeUpdated));
 });
 
@@ -452,6 +459,7 @@ router.put("/admin/cheatsheets/:id", async (req, res): Promise<void> => {
   if (sortOrder !== undefined) update.sortOrder = sortOrder;
   const [sheet] = await db.update(cheatSheetsTable).set(update).where(eq(cheatSheetsTable.id, id)).returning();
   if (!sheet) { res.status(404).json({ error: "Not found" }); return; }
+  broadcastToStudents({ type: "cheatsheet-updated" });
   res.json(sheet);
 });
 
@@ -459,6 +467,7 @@ router.delete("/admin/cheatsheets/:id", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
   const id = parseInt(req.params.id);
   await db.delete(cheatSheetsTable).where(eq(cheatSheetsTable.id, id));
+  broadcastToStudents({ type: "cheatsheet-updated" });
   res.json({ success: true });
 });
 

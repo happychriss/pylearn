@@ -17,6 +17,7 @@ import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
 import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { usePtySession } from '@/hooks/use-pty-session';
+import { useConsoleAttention } from '@/hooks/use-console-attention';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { useSharedFiles } from '@/hooks/use-shared-files';
 import { imagesChanged } from '@/lib/image-names';
@@ -28,6 +29,25 @@ import { APP_VERSION } from '@/lib/version';
 import { Logo } from '@/components/Logo';
 import { useTranslation } from '@/lib/i18n';
 import type { Terminal as XTerm } from '@xterm/xterm';
+
+// Run and Stop sit in the same place, so the second half of a double click must not undo the first.
+const DOUBLE_CLICK_MS = 500;
+// The server refuses larger messages (2 MB). Umlauts and line ends make the message larger than the text.
+const MAX_RUN_BYTES = 1_800_000;
+
+/** The files that go to the server for a run: the program itself first, then the others, small ones first. */
+function filesForRun<T extends { filename: string; content: string }>(active: T, others: T[]): { files: T[]; left: string[] } {
+  const size = (f: T) => new TextEncoder().encode(JSON.stringify(f)).length;
+  let total = size(active);
+  const files = [active];
+  const left: string[] = [];
+  for (const { f, bytes } of others.map((f) => ({ f, bytes: size(f) })).sort((a, b) => a.bytes - b.bytes)) {
+    if (total + bytes > MAX_RUN_BYTES) { left.push(f.filename); continue; }
+    total += bytes;
+    files.push(f);
+  }
+  return { files, left };
+}
 
 type FullscreenPanel = 'code' | null;
 
@@ -108,7 +128,22 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const aiResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const { emit, on, onConnect, status: wsStatus } = useWebSocket('/api/ws');
   const shared = useSharedFiles();
+
+  // Ctrl+S anywhere saves, instead of opening the browser's own window for saving the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      const id = useWorkspaceStore.getState().activeFileId;
+      if (id !== null) shared?.get(id)?.session.save();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [shared]);
   const terminalRef = useRef<XTerm | null>(null);
+  const aiPanelOpened = useRef(false);
+  const startedAt = useRef(0);
+  const stoppedAt = useRef(0);
   const outputPresentRef = useRef<HTMLDivElement>(null);
   // Track browser fullscreen state (ESC key or other exit paths)
   useEffect(() => {
@@ -163,11 +198,13 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     return () => { cleanup(); };
   }, [activeFileId, emit, onConnect]);
 
+  const attention = useConsoleAttention(() => setShowConsole(true));
   useEffect(() => {
     const cleanup = listen(
       (data) => {
         terminalRef.current?.write(data);
         setConsoleHasOutput(true);
+        attention.output(data);
       },
       (exitCode) => {
         const msg = exitCode === -1
@@ -175,10 +212,19 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
           : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m${t('ui.exited', { code: exitCode })}\x1b[0m\r\n`;
         terminalRef.current?.write(msg);
         setConsoleHasOutput(true);
+        attention.ended(exitCode);
+      },
+      () => {
+        // Clear again: the rest of an older run may have arrived since the click, and another
+        // tab of this student shows the run as well. (As text, so it keeps its place in the output.)
+        terminalRef.current?.write('\x1bc');
+        setConsoleHasOutput(false);
+        attention.started();
+        resetDisplay();
       }
     );
     return cleanup;
-  }, [listen]);
+  }, [listen, resetDisplay, attention.output, attention.ended, attention.started]);
 
   useEffect(() => {
     const off1 = on('admin-joined', () => setTeacherViewing(true));
@@ -237,7 +283,9 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
 
   const handleLogout = async () => {
-    await shared?.deliver();
+    // Logging out deletes what only this browser has, so never do that behind the child's back.
+    const delivered = await (shared?.deliver() ?? true);
+    if (!delivered && !window.confirm(t('ui.logout_unsaved'))) return;
     forgetDrafts(shared);
     await fetch('/api/auth/student-logout', { method: 'POST', credentials: 'include' });
     window.location.href = '/';
@@ -282,17 +330,27 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     if (!activeFileId || !files) return;
     const activeFile = files.find(f => f.id === activeFileId);
     if (!activeFile) return;
-    const allFiles = files
-      .filter(f => !f.filename.endsWith('.prompt'))
-      .map(f => ({
-        filename: f.filename,
-        content: liveText[f.id] ?? f.content,
-      }));
-    terminalRef.current?.clear();
+    if (Date.now() - stoppedAt.current < DOUBLE_CLICK_MS) return;
+    startedAt.current = Date.now();
+    const toRun = (f: ProjectFile) => ({ filename: f.filename, content: liveText[f.id] ?? f.content });
+    const { files: allFiles, left } = filesForRun(
+      toRun(activeFile),
+      files.filter(f => f.id !== activeFile.id && !f.filename.endsWith('.prompt')).map(toRun),
+    );
+    if (left.length) toast({ title: t('ui.files_left_out'), description: left.join(', ') });
+    terminalRef.current?.reset();
     setConsoleHasOutput(false);
     setShowConsole(false); // Console starts hidden; show it explicitly when needed
     resetDisplay();        // Clears display content → switches to console-only mode
     runCode(allFiles, activeFile.filename);
+    // The answer to input() goes to the program, not to the button that was just clicked.
+    terminalRef.current?.focus();
+  };
+
+  const handleStop = () => {
+    if (Date.now() - startedAt.current < DOUBLE_CLICK_MS) return;
+    stoppedAt.current = Date.now();
+    stopCode();
   };
 
   const handleHelp = () => {
@@ -311,9 +369,11 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const activeFile = files?.find(f => f.id === activeFileId);
   const isDirty = activeFileId ? !!unsaved[activeFileId] : false;
   const isChatMode = aiConfig?.mode === 'chat';
-  const isAiEnabled = aiConfig?.mode !== 'off';
+  const isAiEnabled = !!aiConfig && aiConfig.mode !== 'off';
   const aiCredits = (profile as Record<string, unknown> | undefined)?.aiCredits as number | undefined;
   const showAiPanel = isAiEnabled && isAiChatOpen && fullscreenPanel === null;
+  // Once opened, the panel only gets hidden: closing it must not lose the conversation.
+  if (showAiPanel) aiPanelOpened.current = true;
 
   // First AI contact of the day: the teacher just switched an AI mode on, or the student
   // opens a workspace where one is already set. Pure Python lessons never show it.
@@ -511,7 +571,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
       </header>
 
       <div className="flex-1 overflow-hidden flex p-2 gap-2">
-        {isChatMode ? (
+        {isChatMode && (
           /* ── Chat Mode Layout ── */
           <div className="flex-1 overflow-hidden">
             <PanelGroup direction="horizontal">
@@ -530,7 +590,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               )}
               <Panel id="chat-panel" order={2} defaultSize={filesHidden ? 100 : 85}>
                 <AiChatPanel
-                  credits={aiCredits ?? 0}
+                  credits={aiCredits}
                   onCreditUsed={() => refetchProfile()}
                   initialPrompt={pendingPrompt ?? undefined}
                   onPromptConsumed={() => setPendingPrompt(null)}
@@ -538,10 +598,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               </Panel>
             </PanelGroup>
           </div>
-        ) : (
-          /* ── Normal Coding Layout: Sidebar | Code | Output ── */
+        )}
+        {(
+          /* ── Normal Coding Layout: Sidebar | Code | Output ──
+             Stays mounted in chat mode, so the console and a running program are still there afterwards. */
           <>
-            <div className="flex-1 overflow-hidden">
+            <div className={isChatMode ? 'hidden' : 'flex-1 overflow-hidden'}>
               <PanelGroup direction="horizontal">
                 {/* Sidebar */}
                 {!filesHidden && (
@@ -566,7 +628,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                   <PanelGroup direction="horizontal">
 
                     {/* Code Editor — hidden when code is fullscreened */}
-                    <Panel id="code-panel" defaultSize={fullscreenPanel === 'code' ? 100 : 50} minSize={25}>
+                    <Panel id="code-panel" defaultSize={50} minSize={25}>
                       <div className="@container h-full flex flex-col bg-card rounded-xl overflow-hidden shadow-sm">
                         <div className={PANEL_HEADER}>
                           <div className="flex items-center gap-2 min-w-0">
@@ -604,12 +666,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                                   <Save className="w-3 h-3" /> <span className="hidden @md:inline">{t('workspace.save')}</span>
                                 </Button>
                                 {isRunning ? (
-                                  <Button size="sm" onClick={stopCode}
+                                  <Button key="stop" size="sm" onClick={handleStop}
                                     className="h-6 px-2 text-[11px] gap-1 bg-red-500 hover:bg-red-600 text-white border-0">
                                     <Square className="w-3 h-3" /> {t('workspace.stop')}
                                   </Button>
                                 ) : (
-                                  <Button size="sm" onClick={handleRun}
+                                  <Button key="run" size="sm" onClick={handleRun}
                                     disabled={!activeFileId}
                                     className="h-6 px-2 text-[11px] gap-1 bg-green-500 hover:bg-green-600 text-white border-0">
                                     <Play className="w-3 h-3" /> {t('workspace.run')}
@@ -637,16 +699,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                       </div>
                     </Panel>
 
-                    {fullscreenPanel === null && (
-                      <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
-                    )}
+                    <PanelResizeHandle className={`w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full ${fullscreenPanel === 'code' ? 'hidden!' : ''}`} />
 
-                    {/* Output column — hidden when code is fullscreened */}
-                    {fullscreenPanel !== 'code' && (
-                      <Panel id="output-column" defaultSize={50} minSize={20}>
-                        {outputColumn}
-                      </Panel>
-                    )}
+                    {/* Output column — hidden when code is fullscreened, but the console keeps its text */}
+                    <Panel id="output-column" defaultSize={50} minSize={20} className={fullscreenPanel === 'code' ? 'hidden!' : undefined}>
+                      {outputColumn}
+                    </Panel>
 
                   </PanelGroup>
                 </Panel>
@@ -654,14 +712,14 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
             </div>
 
             {/* AI Panel */}
-            {showAiPanel && (
-              <div className="flex shrink-0">
+            {aiPanelOpened.current && isAiEnabled && (
+              <div className={showAiPanel && !isChatMode ? 'flex shrink-0' : 'hidden'}>
                 <div
                   className="w-2 bg-transparent hover:bg-primary/20 transition-colors cursor-col-resize shrink-0 rounded-full"
                   onMouseDown={handleAiPanelResizeStart}
                 />
                 <div ref={aiPanelRef} style={{ width: aiPanelWidth ?? 'clamp(240px, 22vw, 320px)' }} className="overflow-hidden rounded-xl shadow-sm">
-                  <AiPanel shared={shared} credits={aiCredits ?? 0} mode={aiConfig?.mode} onCreditUsed={() => refetchProfile()} />
+                  <AiPanel shared={shared} credits={aiCredits} mode={aiConfig?.mode} onCreditUsed={() => refetchProfile()} />
                 </div>
               </div>
             )}

@@ -1,6 +1,7 @@
 import { useParams } from "wouter";
 import { useGetCheatSheet } from "@workspace/api-client-react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Info } from "lucide-react";
 import { t } from "@/lib/i18n";
 
@@ -32,6 +33,7 @@ export default function CheatSheetView() {
       </header>
       <main className="max-w-3xl mx-auto px-6 py-8">
         <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
           components={{
             h1: ({ children }) => <h1 className="text-2xl font-bold mt-6 mb-3">{children}</h1>,
             h2: ({ children }) => <h2 className="text-xl font-semibold mt-5 mb-2 text-primary">{children}</h2>,

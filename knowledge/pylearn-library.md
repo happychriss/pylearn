@@ -48,13 +48,12 @@ pylearn.show(fig)
 
 ### Advanced: raw Plotly JSON
 
-For trace types `Figure` doesn't wrap (pie, histogram, box, …), send raw Plotly JSON directly:
+For a pie chart, which `Figure` doesn't wrap, send raw Plotly JSON directly:
 
 ```python
 pylearn.display({
     "data": [
-        {"type": "pie",       "labels": ["X","Y"], "values": [60, 40]},
-        {"type": "histogram", "x": [1, 1, 2, 3, 3, 3]},
+        {"type": "pie", "labels": ["X","Y"], "values": [60, 40]},
     ],
     "layout": {"title": "My Chart", "height": 300}
 }, mime="application/vnd.plotly+json")
@@ -165,7 +164,7 @@ hide_sprite("hero")                      # remove a sprite from the scene
 
 Sprites are pictures (JPG, PNG, WebP, AVIF or animated GIF) uploaded via the Images panel, referenced by the name shown there. Capitals, umlauts, spaces and the extension do not matter: `"Süßer Drache.png"` finds `Suesser_Drache`.
 Images are stored per account. The teacher can also share pictures with everyone ("Bilder für alle"); they work by name without uploading, and a student's own picture with the same name wins. Without an image the sprite is a small box with its name, so an emoji name (`show_sprite("🐉", x=200, y=200)`) works as a quick figure; the box ignores `size`. `scene()` clears sprites and `say()` messages, so call `say()` after `scene()`.
-`display_image()` needs an image file next to the program; workspace files are text, so in practice it only shows images the program wrote itself.
+`display_image()` shows pictures the student uploaded in the Images panel (by the name shown there) and image files the program wrote itself.
 
 > **Animation limitation — do not use rapid `move_sprite` loops.**
 > Each `move_sprite` call is a WebSocket round-trip: Python → server → browser → React → CSS transition.

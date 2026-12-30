@@ -110,7 +110,7 @@ test("the same name rule on the server and in the browser", async () => {
     ["café.jfif", "cafe"],
     ["v1.2 final.webp", "v1_2_final"],
     ["图片.png", ""],
-    ["a".repeat(300) + ".png", "a".repeat(40)],
+    ["a".repeat(300) + ".png", "a".repeat(80)],
   ];
   for (const [file, name] of cases) {
     assert.equal(imageCodeName(file), name);

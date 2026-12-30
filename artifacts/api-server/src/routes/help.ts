@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db, helpRequestsTable, usersTable } from "@workspace/db";
 import {
   ListHelpRequestsResponse,
@@ -25,7 +25,8 @@ router.get("/help-requests", async (req, res): Promise<void> => {
     })
     .from(helpRequestsTable)
     .leftJoin(usersTable, eq(helpRequestsTable.userId, usersTable.id))
-    .where(eq(helpRequestsTable.status, "active"));
+    .where(eq(helpRequestsTable.status, "active"))
+    .orderBy(asc(helpRequestsTable.createdAt), asc(helpRequestsTable.id));
 
   res.json(ListHelpRequestsResponse.parse(requests));
 });
@@ -39,13 +40,17 @@ router.post("/help-requests", async (req, res): Promise<void> => {
   const parsed = CreateHelpRequestBody.safeParse(req.body);
   const message = parsed.success && parsed.data.message ? parsed.data.message : "I need help";
 
-  const [request] = await db
-    .insert(helpRequestsTable)
-    .values({
-      userId: req.user.id,
-      message,
-    })
-    .returning();
+  // One open request per child, however often they click.
+  const userId = req.user.id;
+  const request = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"help:" + userId}))`);
+    const [open] = await tx.select().from(helpRequestsTable)
+      .where(and(eq(helpRequestsTable.userId, userId), eq(helpRequestsTable.status, "active")))
+      .orderBy(asc(helpRequestsTable.id)).limit(1);
+    if (open) return open;
+    const [created] = await tx.insert(helpRequestsTable).values({ userId, message }).returning();
+    return created;
+  });
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user.id));
 

@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft, Users, FileCode, MessageSquare, Code, Monitor, ChevronDown, ChevronUp, Terminal as TerminalIcon } from 'lucide-react';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { useSharedFiles } from '@/hooks/use-shared-files';
+import { useConsoleAttention } from '@/hooks/use-console-attention';
 import { useDisplayEvents } from '@/hooks/use-display-events';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -88,6 +89,7 @@ export default function AdminWorkspaceView() {
     if (followId !== undefined && following && (!coEdit || activeFileId === null)) setActiveFile(followId);
   }, [followId, following, coEdit, activeFileId, setActiveFile]);
 
+  const attention = useConsoleAttention(() => setShowConsole(true));
   useEffect(() => {
     const off1 = on('student-file', (msg: Record<string, unknown>) => {
       if (msg.userId === studentId) setStudentFileId(msg.fileId as number);
@@ -95,13 +97,16 @@ export default function AdminWorkspaceView() {
 
     const off4 = on('run-started', (msg: Record<string, unknown>) => {
       if (msg.userId !== studentId) return;
-      terminalRef.current?.clear();
+      terminalRef.current?.write('\x1bc'); // as text, so it keeps its place in the output
+      setShowConsole(false);
+      attention.started();
       resetDisplay();
     });
 
     const off2 = on('pty-output', (msg: Record<string, unknown>) => {
       if (msg.userId === studentId) {
         terminalRef.current?.write(msg.data as string);
+        attention.output(msg.data as string);
       }
     });
 
@@ -112,11 +117,12 @@ export default function AdminWorkspaceView() {
           ? `\r\n\x1b[33m${t('ui.stopped')}\x1b[0m\r\n`
           : `\r\n\x1b[${exitCode === 0 ? '32' : '31'}m${t('ui.exited', { code: exitCode })}\x1b[0m\r\n`;
         terminalRef.current?.write(text);
+        attention.ended(exitCode);
       }
     });
 
     return () => { off1(); off2(); off3(); off4(); };
-  }, [on, studentId, resetDisplay]);
+  }, [on, studentId, resetDisplay, attention.output, attention.ended, attention.started]);
 
   const activeFile = files?.find(f => f.id === activeFileId);
 
@@ -171,7 +177,7 @@ export default function AdminWorkspaceView() {
         {isVisualMode && showConsole && (
           <div className="px-3 py-1 flex items-center gap-1.5 shrink-0 bg-primary/80 text-primary-foreground/80 text-xs font-medium">
             <TerminalIcon className="w-3 h-3" />
-            Console
+            {t('ui.console')}
           </div>
         )}
 

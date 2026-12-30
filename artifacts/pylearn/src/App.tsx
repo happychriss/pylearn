@@ -1,5 +1,5 @@
 import { Switch, Route, Router as WouterRouter } from "wouter";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setAuthSessionTypeGetter } from "@workspace/auth-web";
@@ -12,12 +12,20 @@ import AdminWorkspaceView from "@/pages/AdminWorkspaceView";
 import TeacherDemoWorkspace from "@/pages/TeacherDemoWorkspace";
 import CheatSheetView from "@/pages/CheatSheetView";
 import NotFound from "@/pages/not-found";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { toast } from "@/hooks/use-toast";
+import { t } from "@/lib/i18n";
 
 // Wire up session type getter for all subsystems (auth, API client, WebSocket)
 setAuthSessionTypeGetter(getSessionType);
 setSessionTypeGetter(getSessionType);
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  // No action fails silently. A place with a better message of its own replaces this one.
+  mutationCache: new MutationCache({
+    onError: () => { toast({ title: t('ui.action_failed'), description: t('ui.action_failed_desc'), variant: 'destructive' }); },
+  }),
+});
 
 function Router() {
   return (
@@ -38,7 +46,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
+          <ErrorBoundary><Router /></ErrorBoundary>
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

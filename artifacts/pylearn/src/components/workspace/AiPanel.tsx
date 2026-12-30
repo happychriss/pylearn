@@ -4,13 +4,13 @@ import { useChatStream, type StreamingMessage } from '@/hooks/use-chat-stream';
 import { DiffView } from '../ui/diff-view';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { Send, Bot, User, Sparkles, Copy, Check } from 'lucide-react';
+import { Send, Bot, User, Sparkles } from 'lucide-react';
 import { useRejectSuggestion } from '@workspace/api-client-react';
 import { merge3 } from '@workspace/collab';
 import type { SharedFiles } from '@/lib/shared-files';
 import { ScrollArea } from '../ui/scroll-area';
 import { motion, AnimatePresence } from 'framer-motion';
-import ReactMarkdown from 'react-markdown';
+import { AiMarkdown } from './AiMarkdown';
 import { useTranslation } from '@/lib/i18n';
 
 interface AiPanelProps {
@@ -21,21 +21,6 @@ interface AiPanelProps {
   onCreditUsed?: () => void;
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const { t } = useTranslation();
-  const handleCopy = () => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button onClick={handleCopy} className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors py-0.5 px-1 rounded hover:bg-muted ml-auto">
-      {copied ? <><Check className="w-3 h-3 text-green-500" />{t('ai_panel.copied')}</> : <><Copy className="w-3 h-3" />{t('ai_panel.copy')}</>}
-    </button>
-  );
-}
-
 export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
@@ -43,6 +28,7 @@ export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
   const noCredits = credits !== undefined && credits <= 0;
   const { activeFileId, openFiles, liveText, setActiveFile } = useWorkspaceStore();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const rejectSuggestion = useRejectSuggestion();
 
   const activeFile = openFiles.find(f => f.id === activeFileId);
@@ -54,13 +40,22 @@ export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
     }
   }, [messages, isStreaming]);
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isStreaming || noCredits) return;
-    sendMessage(input, currentCode, activeFile?.filename, activeFile?.id);
     setInput('');
+    // The server charges the credit while answering, so refresh the display afterwards.
+    await sendMessage(input, currentCode, activeFile?.filename, activeFile?.id);
     onCreditUsed?.();
   };
+
+  // The field is locked during the answer and loses the focus. Give it back, unless the child
+  // is somewhere else by now.
+  const wasStreaming = useRef(false);
+  useEffect(() => {
+    if (wasStreaming.current && !isStreaming && document.activeElement === document.body) inputRef.current?.focus();
+    wasStreaming.current = isStreaming;
+  }, [isStreaming]);
 
   /** The file with the suggestion in it. Whatever was typed since the question stays. */
   const withSuggestion = ({ about, suggestion }: StreamingMessage): { current: string; next: string } | null => {
@@ -147,22 +142,7 @@ export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
                         {msg.role === 'user' ? (
                           <div className="whitespace-pre-wrap">{visibleContent}</div>
                         ) : visibleContent ? (
-                          <ReactMarkdown
-                            components={{
-                              code: ({ children, className }) => {
-                                const isBlock = className?.startsWith('language-');
-                                const text = String(children).replace(/\n$/, '');
-                                return isBlock
-                                  ? <div className="mt-1 mb-1"><pre className="bg-background/60 rounded-t p-2 overflow-x-auto text-xs font-mono"><code>{children}</code></pre><div className="bg-background/40 rounded-b border-t border-border/30 flex"><CopyButton text={text} /></div></div>
-                                  : <code className="bg-background/60 rounded px-1 font-mono text-xs">{children}</code>;
-                              },
-                              p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
-                              ul: ({ children }) => <ul className="list-disc list-inside mb-1 space-y-0.5">{children}</ul>,
-                              ol: ({ children }) => <ol className="list-decimal list-inside mb-1 space-y-0.5">{children}</ol>,
-                            }}
-                          >
-                            {visibleContent}
-                          </ReactMarkdown>
+                          <AiMarkdown text={visibleContent} />
                         ) : null}
                         {isThinking && (
                           <div className={`flex gap-1 items-center ${visibleContent ? 'mt-2' : ''}`}>
@@ -209,6 +189,7 @@ export function AiPanel({ shared, credits, mode, onCreditUsed }: AiPanelProps) {
         )}
         <form onSubmit={handleSend} className="relative flex items-center">
           <Input
+            ref={inputRef}
             value={input}
             onChange={e => setInput(e.target.value)}
             placeholder={noCredits ? t('ai_panel.placeholder_no_credits') : t('ai_panel.placeholder')}

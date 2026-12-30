@@ -158,24 +158,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-  /users/me/role:
-    patch:
-      tags: [users]
-      operationId: setMyRole
-      summary: Set own role (first user becomes admin)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetRoleBody'
-      responses:
-        '200':
-          description: Updated profile
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserProfile'
   /files:
     get:
       tags: [files]
