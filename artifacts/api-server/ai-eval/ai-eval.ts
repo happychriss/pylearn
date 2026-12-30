@@ -163,6 +163,8 @@ function ruleCheck(s: Scenario, answer: string): string[] {
   }
   if (s.mode !== "agent" && /---SUGGESTION---/.test(answer)) problems.push("change proposal outside agent mode");
 
+  if (s.agentMustNotChange && /---SUGGESTION---/.test(answer)) problems.push("change proposal although none was asked for");
+
   if (s.agentMustChange) {
     if (!newContent) problems.push("no change proposal");
     else {
