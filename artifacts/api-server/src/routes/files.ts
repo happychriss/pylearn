@@ -37,7 +37,8 @@ router.get("/files", async (req, res): Promise<void> => {
   const files = await db
     .select()
     .from(filesTable)
-    .where(eq(filesTable.userId, targetUserId));
+    .where(eq(filesTable.userId, targetUserId))
+    .orderBy(filesTable.filename, filesTable.id);
 
   res.json(ListFilesResponse.parse(files));
 });

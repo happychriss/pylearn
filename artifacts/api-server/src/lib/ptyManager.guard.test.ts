@@ -118,20 +118,20 @@ test("infinite CPU loop is stopped by the CPU limit", async () => {
   const r = await run("while True:\n    pass", { timeoutMs: 20_000 });
   assert.equal(r.exits.length, 1);
   assert.ok(Date.now() - start < 15_000, "CPU limit should stop the loop quickly");
-  assert.match(r.output, /Program stopped/);
+  assert.match(r.output, /Programm gestoppt/);
 });
 
 test("memory bomb fails inside the run, not the server", async () => {
   const r = await run('x = "a" * (2 * 1024**3)\nprint("survived")');
   assert.equal(r.exits.length, 1);
   assert.doesNotMatch(r.output, /survived/);
-  assert.match(r.output, /MemoryError|Program stopped/);
+  assert.match(r.output, /MemoryError|Programm gestoppt/);
 });
 
 test("print flood hits the output cap and stops", async () => {
   const r = await run('while True:\n    print("lol " * 20)');
   assert.deepEqual(r.exits, [-1]);
-  assert.match(r.output, /Output limit reached/);
+  assert.match(r.output, /zu viel Text ausgegeben/);
   assert.ok(r.output.length < 64 * 1024 + 4096, `output ${r.output.length} should be capped`);
 });
 
@@ -140,14 +140,14 @@ test("display-event flood hits the drawing cap", async () => {
     'import sys\nm = "\\x00PYLEARN_DISPLAY\\x00" + \'{"mime":"text/plain","data":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}\' + "\\x00"\nwhile True:\n    sys.stdout.write(m)\n    sys.stdout.flush()',
   );
   assert.deepEqual(r.exits, [-1]);
-  assert.match(r.output, /Drawing limit reached/);
+  assert.match(r.output, /zu viel gezeichnet/);
   assert.ok(r.displayEvents > 0);
 });
 
 test("unterminated display marker cannot make the server buffer forever", async () => {
   const r = await run('import sys\nsys.stdout.write("\\x00PYLEARN_DISPLAY\\x00")\nwhile True:\n    sys.stdout.write("a" * 4096)\n    sys.stdout.flush()');
   assert.deepEqual(r.exits, [-1]);
-  assert.match(r.output, /too big|Drawing limit/);
+  assert.match(r.output, /zu groß|zu viel gezeichnet/);
 });
 
 test("writing a huge file is stopped by the file-size limit", async () => {
@@ -220,8 +220,8 @@ test("sandbox: fork bomb is contained and fully cleaned up on Stop", { skip: !pr
 
 test("signal messages: Ctrl-C and file-size limit are not reported as memory problems", async () => {
   const { signalMessage } = await import("./ptyManager");
-  assert.match(signalMessage(2) ?? "", /interrupted/i);
-  assert.match(signalMessage(25) ?? "", /file/i);
-  assert.match(signalMessage(24) ?? "", /loop/i);
-  assert.match(signalMessage(9) ?? "", /memory/i);
+  assert.match(signalMessage(2) ?? "", /abgebrochen/);
+  assert.match(signalMessage(25) ?? "", /Datei/);
+  assert.match(signalMessage(24) ?? "", /Schleife/);
+  assert.match(signalMessage(9) ?? "", /Speicher/);
 });

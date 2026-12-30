@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '@/lib/i18n';
 import { Button } from './button';
 import { Check, X, Code2 } from 'lucide-react';
 import { ParsedSuggestion } from '@/hooks/use-chat-stream';
@@ -105,7 +106,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
     <div className="mt-3 rounded-xl border border-border bg-card overflow-hidden shadow-sm flex flex-col">
       <div className="bg-muted/50 px-3 py-2 border-b border-border flex items-center gap-2 text-sm font-medium text-foreground">
         <Code2 className="w-4 h-4 text-primary" />
-        <span>Suggestion for {suggestion.file === '__current__' ? 'current file' : suggestion.file}</span>
+        <span>{t('ui.suggestion_for', { name: suggestion.file === '__current__' ? t('ui.current_file') : suggestion.file })}</span>
       </div>
 
       <div className="p-3 text-sm text-foreground">
@@ -118,7 +119,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
                 return (
                   <div key={i} className="flex items-center gap-2 px-3 py-0.5 bg-slate-800/60 text-slate-500 select-none">
                     <span className="w-10 shrink-0" />
-                    <span>··· {line.count} unchanged {line.count === 1 ? 'line' : 'lines'} ···</span>
+                    <span>··· {t(line.count === 1 ? 'ui.unchanged_one' : 'ui.unchanged_other', { count: line.count ?? 0 })} ···</span>
                   </div>
                 );
               }
@@ -146,7 +147,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
               );
             })
           ) : (
-            <div className="p-3 text-slate-400">No changes detected</div>
+            <div className="p-3 text-slate-400">{t('ui.no_changes')}</div>
           )}
         </div>
       </div>
@@ -159,7 +160,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
           onClick={onReject}
           disabled={isApplying}
         >
-          <X className="w-4 h-4 mr-1" /> Reject
+          <X className="w-4 h-4 mr-1" /> {t('ui.reject')}
         </Button>
         <Button
           size="sm"
@@ -167,7 +168,7 @@ export function DiffView({ suggestion, currentCode, onAccept, onReject, isApplyi
           onClick={onAccept}
           disabled={isApplying}
         >
-          <Check className="w-4 h-4 mr-1" /> {isApplying ? 'Applying...' : 'Accept Change'}
+          <Check className="w-4 h-4 mr-1" /> {isApplying ? t('ui.applying') : t('ui.accept')}
         </Button>
       </div>
     </div>

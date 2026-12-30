@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { t } from '@/lib/i18n';
 import Plotly from 'plotly.js-basic-dist-min';
 import { useAuth } from '@workspace/auth-web';
 import { Image, Trash2 } from 'lucide-react';
@@ -573,7 +574,7 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Type your answer..."
+                placeholder={t('ui.answer_ph')}
                 className="w-full bg-transparent px-4 py-2.5 text-sm text-white/90 placeholder:text-white/30 outline-none"
                 autoComplete="off"
               />
@@ -654,15 +655,15 @@ export function OutputPanel({
         {isRunning ? (
           <div className="text-center space-y-3">
             <div className="w-12 h-12 mx-auto rounded-full border-2 border-green-200 border-t-green-500 animate-spin" />
-            <p className="text-base font-medium text-green-700">Running…</p>
-            <p className="text-sm text-green-600/70 max-w-xs">Output will appear here.</p>
+            <p className="text-base font-medium text-green-700">{t('ui.running')}</p>
+            <p className="text-sm text-green-600/70 max-w-xs">{t('ui.running_hint')}</p>
           </div>
         ) : (
           <div className="text-center text-green-700/60 space-y-3">
             <Image className="w-12 h-12 mx-auto opacity-40" />
-            <p className="text-base font-medium">Output</p>
+            <p className="text-base font-medium">{t('ui.output')}</p>
             <p className="text-sm max-w-xs">
-              Run your code to see charts, drawings, and rich output here.
+              {t('ui.output_hint')}
             </p>
             <p className="text-xs opacity-50 mt-2">
               <code className="bg-green-100 px-1.5 py-0.5 rounded">import pylearn</code>
@@ -684,7 +685,7 @@ export function OutputPanel({
             onClick={onClear}
             className="h-6 text-xs text-green-700/50 hover:text-green-700"
           >
-            <Trash2 className="w-3 h-3 mr-1" /> Clear
+            <Trash2 className="w-3 h-3 mr-1" /> {t('ui.clear')}
           </Button>
         </div>
       )}

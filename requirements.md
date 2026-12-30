@@ -57,7 +57,7 @@ Account management (PIN-based student login), real-time workspace monitoring, AI
 **Status:** Complete
 **Source:** `src/artifacts/pylearn/src/lib/i18n.ts`
 
-Browser language detection via `navigator.language`. Supports English (default/fallback) and German. A lightweight `useTranslation()` hook returns a `t(key, vars?)` function — no external library. All user-visible strings in the frontend UI are translated (Landing, AdminDashboard, StudentWorkspace, AdminWorkspaceView, AiPanel, AiChatPanel, Sidebar, NotFound).
+The UI is German for everyone, independent of the browser language. English is available as a build option (`VITE_PYLEARN_LANG=en`). A lightweight `useTranslation()` hook returns a `t(key, vars?)` function — no external library. All user-visible strings in the frontend UI are translated (Landing, AdminDashboard, StudentWorkspace, AdminWorkspaceView, AiPanel, AiChatPanel, Sidebar, NotFound).
 
 ### Auth
 **Status:** Complete

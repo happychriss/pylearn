@@ -17,8 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, ChevronDown, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
-import { useTranslation } from '@/lib/i18n';
+import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
 import { toast } from '@/hooks/use-toast';
 
@@ -92,7 +91,7 @@ function CheatSheetsTab() {
           <div className="flex gap-3">
             <div className="flex-1">
               <Label className="text-xs mb-1 block">{t('admin.sheets_title_label')}</Label>
-              <Input value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })} placeholder="Python Basics" />
+              <Input value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })} placeholder={t('ui.sheet_title_ph')} />
             </div>
             <div className="w-24">
               <Label className="text-xs mb-1 block">{t('admin.sheets_order_label')}</Label>
@@ -138,7 +137,7 @@ function CheatSheetsTab() {
                 <FileText className="w-5 h-5 text-muted-foreground shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-sm truncate">{sheet.title}</p>
-                  <p className="text-xs text-muted-foreground truncate">{sheet.content.slice(0, 60) || '(empty)'}</p>
+                  <p className="text-xs text-muted-foreground truncate">{sheet.content.slice(0, 60) || t('ui.empty')}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <Button
@@ -279,7 +278,7 @@ export default function AdminDashboard() {
     });
     const off3 = on('help-requested', (msg: Record<string, unknown>) => {
       queryClient.invalidateQueries({ queryKey: ['/api/help-requests'] });
-      toast({ title: "Help Request", description: `A student needs help: ${String(msg.message || '')}` });
+      toast({ title: t('ui.help_request'), description: t('ui.help_request_desc', { message: String(msg.message || '') }) });
     });
     const off4 = on('help-dismissed', () => {
       queryClient.invalidateQueries({ queryKey: ['/api/help-requests'] });
@@ -306,13 +305,13 @@ export default function AdminDashboard() {
       });
       if (res.ok) {
         await fetchPrograms();
-        toast({ title: 'Saved', description: `${filename} added to Programs Library` });
+        toast({ title: t('ui.saved'), description: t('ui.program_added', { name: filename }) });
         setNewProgramOpen(false);
         setNewProgramFilename('');
         setNewProgramContent('');
       } else {
         const err = await res.json();
-        toast({ title: 'Save failed', description: err.error || 'Unknown error', variant: 'destructive' });
+        toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
       }
     } finally {
       setSavingProgram(false);
@@ -332,10 +331,10 @@ export default function AdminDashboard() {
       if (res.ok) {
         const updated = await res.json();
         setPrograms(prev => prev.map(p => p.id === updated.id ? updated : p));
-        toast({ title: 'Saved', description: `${editingProgram.filename} updated` });
+        toast({ title: t('ui.saved'), description: t('ui.program_updated', { name: editingProgram.filename }) });
         setEditingProgram(null);
       } else {
-        toast({ title: 'Error', description: 'Could not save program', variant: 'destructive' });
+        toast({ title: t('ui.error'), description: t('ui.program_save_error'), variant: 'destructive' });
       }
     } finally {
       setSavingProgram(false);
@@ -367,16 +366,16 @@ export default function AdminDashboard() {
       const skipped = results.filter(r => r.status === 'skipped').length;
       const failed = results.filter(r => r.status === 'failed');
       setAssigningProgram(null);
-      const parts = [`Sent to ${sent} student${sent === 1 ? '' : 's'}`];
-      if (skipped) parts.push(`${skipped} already had it`);
+      const parts = [t(sent === 1 ? 'ui.sent_to_one' : 'ui.sent_to_other', { count: sent })];
+      if (skipped) parts.push(t('ui.already_had', { count: skipped }));
       if (failed.length) {
         toast({
-          title: 'Some students did not get it',
-          description: `${parts.join(', ')}. Failed: ${failed.map(f => f.account.displayName).join(', ')} — try again.`,
+          title: t('ui.some_failed'),
+          description: t('ui.some_failed_desc', { sent: parts.join(', '), names: failed.map(f => f.account.displayName).join(', ') }),
           variant: 'destructive',
         });
       } else {
-        toast({ title: 'Assigned!', description: parts.join(', ') });
+        toast({ title: t('ui.assigned'), description: parts.join(', ') });
       }
     } finally {
       setAssigningAll(null);
@@ -388,7 +387,7 @@ export default function AdminDashboard() {
     if (res.ok) {
       setDeleteProgramConfirm(null);
       setPrograms(prev => prev.filter(p => p.id !== id));
-      toast({ title: 'Deleted', description: 'Program removed from library' });
+      toast({ title: t('ui.deleted'), description: t('ui.program_removed') });
     }
   };
 
@@ -403,10 +402,10 @@ export default function AdminDashboard() {
       setAssigningProgram(null);
       const body = await res.json().catch(() => ({}));
       toast(body?.alreadyAssigned
-        ? { title: 'Already there', description: `${studentName} already has this file — their version was kept` }
-        : { title: 'Assigned!', description: `Program sent to ${studentName}` });
+        ? { title: t('ui.already_there'), description: t('ui.program_exists', { name: studentName }) }
+        : { title: t('ui.assigned'), description: t('ui.program_sent', { name: studentName }) });
     } else {
-      toast({ title: 'Error', description: 'Could not assign program', variant: 'destructive' });
+      toast({ title: t('ui.error'), description: t('ui.program_assign_error'), variant: 'destructive' });
     }
   };
 
@@ -424,7 +423,7 @@ export default function AdminDashboard() {
       payload.apiKey = formData.apiKey;
     }
     updateConfig.mutate({ data: payload }, {
-      onSuccess: () => toast({ title: "Saved", description: "AI configuration updated." })
+      onSuccess: () => toast({ title: t('ui.saved'), description: t('ui.ai_updated') })
     });
   };
 
@@ -436,10 +435,10 @@ export default function AdminDashboard() {
         setNewStudentName('');
         setShowCreateForm(false);
         refetchAccounts();
-        toast({ title: "Student Created", description: `Account created for ${data.displayName}` });
+        toast({ title: t('ui.student_created'), description: t('ui.student_created_desc', { name: data.displayName }) });
       },
       onError: () => {
-        toast({ title: "Error", description: "Failed to create student account" });
+        toast({ title: t('ui.error'), description: t('ui.student_create_error') });
       }
     });
   };
@@ -448,7 +447,7 @@ export default function AdminDashboard() {
     togglePause.mutate({ id, data: { isPaused } }, {
       onSuccess: () => {
         refetchAccounts();
-        toast({ title: isPaused ? "Paused" : "Resumed", description: isPaused ? "Student access paused" : "Student access resumed" });
+        toast({ title: isPaused ? t('ui.paused') : t('ui.resumed'), description: isPaused ? t('ui.paused_desc') : t('ui.resumed_desc') });
       }
     });
   };
@@ -458,7 +457,7 @@ export default function AdminDashboard() {
       onSuccess: () => {
         setDeleteConfirm(null);
         refetchAccounts();
-        toast({ title: "Deleted", description: "Student account permanently deleted" });
+        toast({ title: t('ui.deleted'), description: t('ui.student_deleted') });
       }
     });
   };
@@ -467,7 +466,7 @@ export default function AdminDashboard() {
     updateCredits.mutate({ id, data: { aiCredits: 10 } }, {
       onSuccess: () => {
         refetchAccounts();
-        toast({ title: 'Credits Reset', description: `${displayName} now has 10 AI credits` });
+        toast({ title: t('ui.credits_reset'), description: t('ui.credits_reset_desc', { name: displayName }) });
       }
     });
   };
@@ -485,13 +484,13 @@ export default function AdminDashboard() {
       });
       if (res.ok) {
         await fetchPrompts();
-        toast({ title: 'Saved', description: `"${title}" added to Prompts Library` });
+        toast({ title: t('ui.saved'), description: t('ui.prompt_added', { name: title }) });
         setNewPromptOpen(false);
         setNewPromptTitle('');
         setNewPromptContent('');
       } else {
         const err = await res.json();
-        toast({ title: 'Save failed', description: err.error || 'Unknown error', variant: 'destructive' });
+        toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
       }
     } finally {
       setSavingPrompt(false);
@@ -503,7 +502,7 @@ export default function AdminDashboard() {
     if (res.ok) {
       setDeletePromptConfirm(null);
       setPrompts(prev => prev.filter(p => p.id !== id));
-      toast({ title: 'Deleted', description: 'Prompt removed from library' });
+      toast({ title: t('ui.deleted'), description: t('ui.prompt_removed') });
     }
   };
 
@@ -518,10 +517,10 @@ export default function AdminDashboard() {
       setAssigningPrompt(null);
       const body = await res.json().catch(() => ({}));
       toast(body?.alreadyAssigned
-        ? { title: 'Already there', description: `${studentName} already has this prompt` }
-        : { title: 'Assigned!', description: `Prompt sent to ${studentName}` });
+        ? { title: t('ui.already_there'), description: t('ui.prompt_exists', { name: studentName }) }
+        : { title: t('ui.assigned'), description: t('ui.prompt_sent', { name: studentName }) });
     } else {
-      toast({ title: 'Error', description: 'Could not assign prompt', variant: 'destructive' });
+      toast({ title: t('ui.error'), description: t('ui.prompt_assign_error'), variant: 'destructive' });
     }
   };
 
@@ -579,7 +578,7 @@ export default function AdminDashboard() {
                           <div>
                             <p className="font-semibold">{req.userName}</p>
                             <p className="text-sm text-muted-foreground">{req.message}</p>
-                            <p className="text-xs text-muted-foreground mt-1">{formatDistanceToNow(new Date(req.createdAt))} ago</p>
+                            <p className="text-xs text-muted-foreground mt-1">{timeAgo(req.createdAt)}</p>
                           </div>
                           <div className="flex gap-2">
                             <Button size="sm" onClick={() => setLocation(`/admin/student/${req.userId}`)}>{t('admin.help_join')}</Button>
@@ -700,7 +699,7 @@ export default function AdminDashboard() {
                                 {copiedPin === account.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                               </Button>
                             </div>
-                            <p className="text-xs text-muted-foreground">{t('admin.students_created_ago', { time: formatDistanceToNow(new Date(account.createdAt)) })}</p>
+                            <p className="text-xs text-muted-foreground">{t('admin.students_created_ago', { time: timeAgo(account.createdAt) })}</p>
                           </div>
                         </div>
                         <Badge
@@ -817,7 +816,7 @@ export default function AdminDashboard() {
                     <Label htmlFor="prog-content">{t('admin.programs_code_label')}</Label>
                     <Textarea
                       id="prog-content"
-                      placeholder="# write your Python code here"
+                      placeholder={t('ui.code_ph')}
                       className="min-h-[240px] font-mono text-sm"
                       value={newProgramContent}
                       onChange={e => setNewProgramContent(e.target.value)}
@@ -837,21 +836,21 @@ export default function AdminDashboard() {
             <Dialog open={!!editingProgram} onOpenChange={(open) => { if (!open) setEditingProgram(null); }}>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
-                  <DialogTitle>Edit: {editingProgram?.filename}</DialogTitle>
-                  <DialogDescription>Fix bugs or update the program content. Students who already received this file are not affected.</DialogDescription>
+                  <DialogTitle>{t('ui.edit_title', { name: editingProgram?.filename ?? '' })}</DialogTitle>
+                  <DialogDescription>{t('ui.edit_desc')}</DialogDescription>
                 </DialogHeader>
                 <div className="py-2">
                   <Textarea
                     value={editProgramContent}
                     onChange={e => setEditProgramContent(e.target.value)}
-                    placeholder="# Python code..."
+                    placeholder={t('ui.code_ph')}
                     className="font-mono text-sm min-h-[320px] resize-y"
                   />
                 </div>
                 <DialogFooter>
                   <Button variant="outline" onClick={() => setEditingProgram(null)} disabled={savingProgram}>{t('common.cancel')}</Button>
                   <Button onClick={handleUpdateProgram} disabled={savingProgram}>
-                    {savingProgram ? t('admin.programs_saving') : 'Save changes'}
+                    {savingProgram ? t('admin.programs_saving') : t('ui.save_changes')}
                   </Button>
                 </DialogFooter>
               </DialogContent>
@@ -869,7 +868,7 @@ export default function AdminDashboard() {
               </CardHeader>
               <CardContent>
                 {programsLoading ? (
-                  <div className="p-8 text-center text-muted-foreground text-sm">Loading...</div>
+                  <div className="p-8 text-center text-muted-foreground text-sm">{t('common.loading')}</div>
                 ) : programs.length === 0 ? (
                   <div className="p-12 text-center text-muted-foreground">
                     <FileCode className="w-12 h-12 mx-auto mb-4 opacity-30" />
@@ -887,7 +886,7 @@ export default function AdminDashboard() {
                           <div>
                             <p className="font-semibold text-sm">{program.filename}</p>
                             <p className="text-xs text-muted-foreground">
-                              {t('admin.programs_uploaded_ago', { time: formatDistanceToNow(new Date(program.createdAt)) })}
+                              {t('admin.programs_uploaded_ago', { time: timeAgo(program.createdAt) })}
                             </p>
                           </div>
                         </div>
@@ -912,7 +911,7 @@ export default function AdminDashboard() {
                                       onClick={() => handleAssignAll(program.id)}
                                     >
                                       <Users className="w-4 h-4" />
-                                      {assigningAll === program.id ? 'Assigning…' : `All students (${studentAccounts.length})`}
+                                      {assigningAll === program.id ? t('ui.assigning') : t('ui.all_students', { count: studentAccounts.length })}
                                     </button>
                                     {studentAccounts.map(account => (
                                       <button
@@ -1021,7 +1020,7 @@ export default function AdminDashboard() {
               </CardHeader>
               <CardContent>
                 {promptsLoading ? (
-                  <div className="p-8 text-center text-muted-foreground text-sm">Loading...</div>
+                  <div className="p-8 text-center text-muted-foreground text-sm">{t('common.loading')}</div>
                 ) : prompts.length === 0 ? (
                   <div className="p-12 text-center text-muted-foreground">
                     <MessageCircle className="w-12 h-12 mx-auto mb-4 opacity-30" />
@@ -1038,7 +1037,7 @@ export default function AdminDashboard() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-semibold text-sm">{prompt.title}</p>
-                            <p className="text-xs text-muted-foreground truncate">{prompt.content || '(empty)'}</p>
+                            <p className="text-xs text-muted-foreground truncate">{prompt.content || t('ui.empty')}</p>
                           </div>
                         </div>
 

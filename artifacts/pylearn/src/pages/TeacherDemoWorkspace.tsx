@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
+import { t } from '@/lib/i18n';
 import StudentWorkspace from './StudentWorkspace';
 
 export default function TeacherDemoWorkspace() {
@@ -21,10 +22,10 @@ export default function TeacherDemoWorkspace() {
           setReady(true);
         } else {
           const d = await r.json().catch(() => ({}));
-          setError((d as { error?: string }).error ?? 'Setup failed');
+          setError((d as { error?: string }).error ?? t('ui.demo_failed'));
         }
       })
-      .catch(() => setError('Network error — could not reach server'));
+      .catch(() => setError(t('ui.network_error')));
   }, []);
 
   if (error) {
@@ -36,7 +37,7 @@ export default function TeacherDemoWorkspace() {
             className="text-sm text-primary underline"
             onClick={() => setLocation('/admin')}
           >
-            Back to Dashboard
+            {t('ui.back_to_dashboard')}
           </button>
         </div>
       </div>
@@ -46,7 +47,7 @@ export default function TeacherDemoWorkspace() {
   if (!ready) {
     return (
       <div className="h-screen w-full flex items-center justify-center bg-background text-muted-foreground text-sm">
-        Setting up demo workspace…
+        {t('ui.demo_setup')}
       </div>
     );
   }

@@ -8,7 +8,7 @@ import { createSession, SESSION_TTL, STUDENT_SESSION_COOKIE, type SessionData } 
 const IS_LOCAL_AUTH = process.env.LOCAL_AUTH === "true";
 const IS_SECURE = process.env.NODE_ENV === "production" && !IS_LOCAL_AUTH;
 const TEACHER_DEMO_ID = "teacher-demo";
-const TEACHER_DEMO_NAME = "Teacher";
+const TEACHER_DEMO_NAME = "Lehrkraft";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -420,7 +420,7 @@ router.post("/admin/demo-workspace/setup", async (req, res): Promise<void> => {
     await db.insert(filesTable).values({
       userId: TEACHER_DEMO_ID,
       filename: "demo.py",
-      content: "# Teacher demo workspace\n# Edit and run code here to demo for your class\nprint('Hello, class!')\n",
+      content: "# Demo-Arbeitsbereich\n# Hier kannst du Programme zeigen und ausprobieren\nprint('Hallo zusammen!')\n",
     });
   }
 

@@ -1,9 +1,11 @@
+import { formatDistanceToNow } from 'date-fns';
+import { de, enUS } from 'date-fns/locale';
+
 export type Lang = 'en' | 'de';
 
-const lang: Lang =
-  typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('de')
-    ? 'de'
-    : 'en';
+// The app is German for everyone, whatever language the classroom laptop is set to.
+// Build with VITE_PYLEARN_LANG=en for an English version.
+const lang: Lang = import.meta.env.VITE_PYLEARN_LANG === 'en' ? 'en' : 'de';
 
 const translations = {
   en: {
@@ -79,7 +81,7 @@ const translations = {
       students_account_created: 'Account Created!',
       students_pin_hint: 'Give this PIN to {{name}}:',
       students_pin_note: "The PIN is also always visible on the student's card below.",
-      students_created_ago: 'Created {{time}} ago',
+      students_created_ago: 'Created {{time}}',
       students_paused: 'Paused',
       students_active: 'Active',
       students_resume: 'Resume',
@@ -102,7 +104,7 @@ const translations = {
         'Create programs using the button above to build your library. Then assign them to students.',
       programs_assign: 'Assign',
       programs_no_students: 'No students yet',
-      programs_uploaded_ago: 'Uploaded {{time}} ago',
+      programs_uploaded_ago: 'Uploaded {{time}}',
       programs_dialog_title: 'New Program',
       programs_dialog_desc:
         'Give it a filename and write or paste your Python code.',
@@ -268,6 +270,132 @@ const translations = {
       deleted: 'Deleted',
       deleted_desc: '{{filename}} removed.',
     },
+    ai_privacy: {
+      alarm: 'DATA ALERT',
+      title_1: 'The internet',
+      title_2: 'never forgets.',
+      intro: 'From now on, the AI helps you. Everything you send it ends up on a server. So:',
+      intro_bold: 'Stay invisible.',
+      rule1_title: 'Fake names only',
+      rule1_text: 'No name, no address, no school. Be DragonChef42.',
+      rule2_title: 'No faces',
+      rule2_text: 'No photos of people. Your own drawings are great.',
+      rule3_title: 'AI is not a diary',
+      rule3_text: 'It is a program. Keep your secrets to yourself.',
+      quiz_label: 'QUICK CHECK',
+      question: 'Can this go to the AI?',
+      card1_kind: 'MESSAGE TO THE AI',
+      card1_text: 'Hi, I\'m Lena Miller from class 7b.',
+      card1_why: 'Your real name and class give away who you are.',
+      card2_kind: 'YOUR CODE',
+      card2_text: 'name = "DragonChef42"',
+      card2_why: 'A fake name gives nothing away about you.',
+      card3_kind: 'IMAGE UPLOAD',
+      card3_text: 'selfie_with_grandma.jpg',
+      card3_why: 'Faces stay out, even grandma\'s.',
+      correct: 'Correct!',
+      wrong: 'Watch out!',
+      allow: 'Can go in',
+      keep_out: 'Stays out',
+      result_perfect: 'Privacy pro!',
+      result_almost: 'Almost! Now you know.',
+      rule_of_thumb: 'Rule of thumb: would you write it on a poster at school? If not, keep it out.',
+      again: 'Play again',
+      go: 'Got it, let\'s go!',
+      unsure: 'Not sure? Ask your teacher.',
+    },
+    ui: {
+      saved: 'Saved',
+      save_failed: 'Save failed',
+      error: 'Error',
+      unknown_error: 'Unknown error',
+      deleted: 'Deleted',
+      assigned: 'Assigned!',
+      already_there: 'Already there',
+      help_request: 'Help Request',
+      help_request_desc: 'A student needs help: {{message}}',
+      program_added: '{{name}} added to Programs Library',
+      program_updated: '{{name}} updated',
+      program_save_error: 'Could not save program',
+      program_removed: 'Program removed from library',
+      program_exists: '{{name}} already has this file \u2014 their version was kept',
+      program_sent: 'Program sent to {{name}}',
+      program_assign_error: 'Could not assign program',
+      sent_to_one: 'Sent to {{count}} student',
+      sent_to_other: 'Sent to {{count}} students',
+      already_had: '{{count}} already had it',
+      some_failed: 'Some students did not get it',
+      some_failed_desc: '{{sent}}. Failed: {{names}} \u2014 try again.',
+      ai_updated: 'AI configuration updated.',
+      student_created: 'Student Created',
+      student_created_desc: 'Account created for {{name}}',
+      student_create_error: 'Failed to create student account',
+      paused: 'Paused',
+      paused_desc: 'Student access paused',
+      resumed: 'Resumed',
+      resumed_desc: 'Student access resumed',
+      student_deleted: 'Student account permanently deleted',
+      credits_reset: 'Credits Reset',
+      credits_reset_desc: '{{name}} now has 10 AI credits',
+      prompt_added: '"{{name}}" added to Prompts Library',
+      prompt_removed: 'Prompt removed from library',
+      prompt_exists: '{{name}} already has this prompt',
+      prompt_sent: 'Prompt sent to {{name}}',
+      prompt_assign_error: 'Could not assign prompt',
+      edit_title: 'Edit: {{name}}',
+      edit_desc: 'Fix bugs or update the program content. Students who already received this file are not affected.',
+      save_changes: 'Save changes',
+      assigning: 'Assigning\u2026',
+      all_students: 'All students ({{count}})',
+      empty: '(empty)',
+      sheet_title_ph: 'Python Basics',
+      code_ph: '# write your Python code here',
+      file_saved: 'File saved.',
+      help_sent: 'Help Requested',
+      help_sent_desc: 'The teacher has been notified.',
+      help_message: 'I\'m stuck on my code!',
+      connected: 'Connected',
+      connecting: 'Connecting\u2026',
+      undo: 'Undo (Ctrl+Z)',
+      redo: 'Redo (Ctrl+Y)',
+      console: 'Console',
+      student: 'Student',
+      dashboard: 'Dashboard',
+      stopped: '[Stopped]',
+      exited: '[Exited with code {{code}}]',
+      offline: '[No connection to the server right now \u2014 reconnecting. Please press Run again in a moment.]',
+      restarting: '[The server is restarting. Please wait a few seconds and press Run again.]',
+      answer_ph: 'Type your answer...',
+      running: 'Running\u2026',
+      running_hint: 'Output will appear here.',
+      output: 'Output',
+      output_hint: 'Run your code to see charts, drawings, and rich output here.',
+      clear: 'Clear',
+      file_exists: '"{{name}}" already exists',
+      file_shadows: '"{{name}}" is the name of a Python module ("import {{module}}" would stop working). Pick another name, e.g. "my_{{module}}.py".',
+      new_file: '# Write your code here',
+      upload_image: 'Upload image',
+      suggestion_for: 'Suggestion for {{name}}',
+      current_file: 'current file',
+      pick_file: 'Pick a file on the left to start.',
+      unchanged_one: '{{count}} unchanged line',
+      unchanged_other: '{{count}} unchanged lines',
+      no_changes: 'No changes detected',
+      reject: 'Reject',
+      accept: 'Accept Change',
+      applying: 'Applying...',
+      chat_error: 'Sorry, I encountered an error.',
+      sheet_missing: 'Cheat sheet not found.',
+      demo_setup: 'Setting up demo workspace\u2026',
+      demo_failed: 'Setup failed',
+      network_error: 'Network error \u2014 could not reach server',
+      back_to_dashboard: 'Back to Dashboard',
+      login_failed: 'Login failed',
+      login_wrong: 'Incorrect name or PIN',
+      login_too_many: 'Too many login attempts. Please try again in a few minutes.',
+      login_paused: 'Your access is currently paused \u2014 speak to your teacher',
+      login_error: 'Something went wrong. Please try again.',
+    },
     not_found: {
       title: '404 Page Not Found',
       hint: 'Did you forget to add the page to the router?',
@@ -350,7 +478,7 @@ const translations = {
       students_pin_hint: 'Gib diesen PIN an {{name}} weiter:',
       students_pin_note:
         'Der PIN ist auch immer auf der Sch\u00fclerkarte unten sichtbar.',
-      students_created_ago: 'Erstellt vor {{time}}',
+      students_created_ago: 'Erstellt {{time}}',
       students_paused: 'Pausiert',
       students_active: 'Aktiv',
       students_resume: 'Fortsetzen',
@@ -373,7 +501,7 @@ const translations = {
         'Erstelle Programme mit dem Button oben. Dann den Sch\u00fclern zuweisen.',
       programs_assign: 'Zuweisen',
       programs_no_students: 'Noch keine Sch\u00fcler',
-      programs_uploaded_ago: 'Hochgeladen vor {{time}}',
+      programs_uploaded_ago: 'Hochgeladen {{time}}',
       programs_dialog_title: 'Neues Programm',
       programs_dialog_desc:
         'Gib einen Dateinamen ein und schreibe oder f\u00fcge deinen Python-Code ein.',
@@ -472,7 +600,7 @@ const translations = {
       mode_off: 'KI deaktiviert',
       teacher_viewing: 'Lehrer schaut zu',
       need_help: 'Hilfe ben\u00f6tigt',
-      source_code: 'Quellcode',
+      source_code: 'Code',
       save: 'Speichern',
       stop: 'Stopp',
       run: 'Ausf\u00fchren',
@@ -484,7 +612,7 @@ const translations = {
       viewing: 'Ansicht: {{name}}',
       co_edit: 'Gemeinsam bearbeiten',
       files: 'Dateien',
-      source_code: 'Quellcode',
+      source_code: 'Code',
       output: 'Ausgabe',
       read_only: 'NUR LESEN',
       terminal_label: 'Sch\u00fcler-Terminal (nur lesen)',
@@ -543,6 +671,132 @@ const translations = {
       deleted: 'Gel\u00f6scht',
       deleted_desc: '{{filename}} entfernt.',
     },
+    ai_privacy: {
+      alarm: 'DATEN-ALARM',
+      title_1: 'Das Internet',
+      title_2: 'vergisst nie.',
+      intro: 'Ab jetzt hilft dir die KI. Alles, was du ihr schickst, landet auf einem Server. Also:',
+      intro_bold: 'Bleib unsichtbar.',
+      rule1_title: 'Nur Fake-Namen',
+      rule1_text: 'Kein Name, keine Adresse, keine Schule. Sei Drachenkoch42.',
+      rule2_title: 'Keine Gesichter',
+      rule2_text: 'Keine Fotos von Menschen. Selbst gemalt ist super.',
+      rule3_title: 'KI ist kein Tagebuch',
+      rule3_text: 'Sie ist ein Programm. Geheimnisse bleiben bei dir.',
+      quiz_label: 'SCHNELL-CHECK',
+      question: 'Darf das zur KI?',
+      card1_kind: 'NACHRICHT AN DIE KI',
+      card1_text: 'Hi, ich bin Lena M\u00fcller aus der 7b.',
+      card1_why: 'Echter Name und Klasse verraten, wer du bist.',
+      card2_kind: 'DEIN CODE',
+      card2_text: 'name = "Drachenkoch42"',
+      card2_why: 'Ein Fake-Name verr\u00e4t nichts \u00fcber dich.',
+      card3_kind: 'BILD HOCHLADEN',
+      card3_text: 'selfie_mit_oma.jpg',
+      card3_why: 'Gesichter bleiben drau\u00dfen, auch Omas.',
+      correct: 'Richtig!',
+      wrong: 'Achtung!',
+      allow: 'Darf rein',
+      keep_out: 'Bleibt drau\u00dfen',
+      result_perfect: 'Datenschutz-Profi!',
+      result_almost: 'Fast! Jetzt wei\u00dft du\u2019s.',
+      rule_of_thumb: 'Faustregel: W\u00fcrdest du es auf ein Plakat in der Schule schreiben? Wenn nicht, bleibt es drau\u00dfen.',
+      again: 'Nochmal spielen',
+      go: 'Verstanden, los geht\u2019s!',
+      unsure: 'Unsicher? Frag deine Lehrkraft.',
+    },
+    ui: {
+      saved: 'Gespeichert',
+      save_failed: 'Speichern fehlgeschlagen',
+      error: 'Fehler',
+      unknown_error: 'Unbekannter Fehler',
+      deleted: 'Gel\u00f6scht',
+      assigned: 'Zugewiesen!',
+      already_there: 'Schon vorhanden',
+      help_request: 'Hilfe-Anfrage',
+      help_request_desc: 'Ein Kind braucht Hilfe: {{message}}',
+      program_added: '{{name}} ist jetzt in der Programmbibliothek',
+      program_updated: '{{name}} wurde aktualisiert',
+      program_save_error: 'Das Programm konnte nicht gespeichert werden',
+      program_removed: 'Programm aus der Bibliothek entfernt',
+      program_exists: '{{name}} hat diese Datei schon. Die eigene Version bleibt erhalten.',
+      program_sent: 'Programm an {{name}} geschickt',
+      program_assign_error: 'Das Programm konnte nicht zugewiesen werden',
+      sent_to_one: 'An {{count}} Kind geschickt',
+      sent_to_other: 'An {{count}} Kinder geschickt',
+      already_had: '{{count}} hatten es schon',
+      some_failed: 'Einige Kinder haben es nicht bekommen',
+      some_failed_desc: '{{sent}}. Fehlgeschlagen: {{names}}. Bitte noch einmal versuchen.',
+      ai_updated: 'KI-Einstellungen gespeichert.',
+      student_created: 'Konto erstellt',
+      student_created_desc: 'Konto f\u00fcr {{name}} wurde erstellt',
+      student_create_error: 'Das Konto konnte nicht erstellt werden',
+      paused: 'Pausiert',
+      paused_desc: 'Zugang pausiert',
+      resumed: 'Fortgesetzt',
+      resumed_desc: 'Zugang wieder freigegeben',
+      student_deleted: 'Konto endg\u00fcltig gel\u00f6scht',
+      credits_reset: 'Guthaben zur\u00fcckgesetzt',
+      credits_reset_desc: '{{name}} hat jetzt 10 KI-Guthaben',
+      prompt_added: '\u201e{{name}}\u201c ist jetzt in der Prompt-Bibliothek',
+      prompt_removed: 'Prompt aus der Bibliothek entfernt',
+      prompt_exists: '{{name}} hat diesen Prompt schon',
+      prompt_sent: 'Prompt an {{name}} geschickt',
+      prompt_assign_error: 'Der Prompt konnte nicht zugewiesen werden',
+      edit_title: 'Bearbeiten: {{name}}',
+      edit_desc: 'Fehler beheben oder Inhalt \u00e4ndern. Kinder, die diese Datei schon haben, behalten ihre Version.',
+      save_changes: '\u00c4nderungen speichern',
+      assigning: 'Wird zugewiesen\u2026',
+      all_students: 'Alle Kinder ({{count}})',
+      empty: '(leer)',
+      sheet_title_ph: 'Python-Grundlagen',
+      code_ph: '# Python-Code hier eingeben',
+      file_saved: 'Datei gespeichert.',
+      help_sent: 'Hilfe angefragt',
+      help_sent_desc: 'Deine Lehrkraft wei\u00df Bescheid.',
+      help_message: 'Ich komme mit meinem Code nicht weiter!',
+      connected: 'Verbunden',
+      connecting: 'Verbinde\u2026',
+      undo: 'R\u00fcckg\u00e4ngig (Strg+Z)',
+      redo: 'Wiederholen (Strg+Y)',
+      console: 'Konsole',
+      student: 'Sch\u00fcler',
+      dashboard: '\u00dcbersicht',
+      stopped: '[Gestoppt]',
+      exited: '[Beendet mit Code {{code}}]',
+      offline: '[Gerade keine Verbindung zum Server. Ich verbinde neu. Dr\u00fcck gleich noch einmal auf Ausf\u00fchren.]',
+      restarting: '[Der Server startet neu. Warte ein paar Sekunden und dr\u00fcck dann noch einmal auf Ausf\u00fchren.]',
+      answer_ph: 'Tippe deine Antwort\u2026',
+      running: 'L\u00e4uft\u2026',
+      running_hint: 'Hier erscheint gleich die Ausgabe.',
+      output: 'Ausgabe',
+      output_hint: 'F\u00fchre deinen Code aus. Diagramme und Zeichnungen erscheinen dann hier.',
+      clear: 'Leeren',
+      file_exists: '\u201e{{name}}\u201c gibt es schon',
+      file_shadows: '\u201e{{name}}\u201c hei\u00dft wie ein Python-Modul (\u201eimport {{module}}\u201c w\u00fcrde nicht mehr gehen). Nimm einen anderen Namen, z.B. \u201emein_{{module}}.py\u201c.',
+      new_file: '# Schreib hier deinen Code',
+      upload_image: 'Bild hochladen',
+      suggestion_for: 'Vorschlag f\u00fcr {{name}}',
+      current_file: 'die aktuelle Datei',
+      pick_file: 'Klicke links auf eine Datei, um loszulegen.',
+      unchanged_one: '{{count}} Zeile unver\u00e4ndert',
+      unchanged_other: '{{count}} Zeilen unver\u00e4ndert',
+      no_changes: 'Keine \u00c4nderungen gefunden',
+      reject: 'Ablehnen',
+      accept: '\u00dcbernehmen',
+      applying: 'Wird \u00fcbernommen\u2026',
+      chat_error: 'Da ist leider etwas schiefgegangen. Versuch es noch einmal.',
+      sheet_missing: 'Spickzettel nicht gefunden.',
+      demo_setup: 'Demo-Arbeitsbereich wird vorbereitet\u2026',
+      demo_failed: 'Der Demo-Arbeitsbereich konnte nicht gestartet werden',
+      network_error: 'Keine Verbindung zum Server',
+      back_to_dashboard: 'Zur\u00fcck zur \u00dcbersicht',
+      login_failed: 'Anmeldung fehlgeschlagen',
+      login_wrong: 'Name oder PIN ist falsch',
+      login_too_many: 'Zu viele Versuche. Probier es in ein paar Minuten noch einmal.',
+      login_paused: 'Dein Zugang ist gerade pausiert. Sprich mit deiner Lehrkraft.',
+      login_error: 'Etwas ist schiefgegangen. Bitte versuch es noch einmal.',
+    },
     not_found: {
       title: '404 Seite nicht gefunden',
       hint: 'Hast du vergessen, die Seite zum Router hinzuzuf\u00fcgen?',
@@ -561,30 +815,26 @@ function interp(str: string, vars?: Record<string, string | number>): string {
   );
 }
 
+type Dict = Record<string, Record<string, string>>;
+const dict = translations[lang] as unknown as Dict;
+const fallback = translations.en as unknown as Dict;
+
+/** Works outside components too (hooks, socket handlers). */
+export function t(key: string, vars?: Record<string, string | number>): string {
+  const dot = key.indexOf('.');
+  if (dot === -1) return key;
+  const section = key.slice(0, dot);
+  const subkey = key.slice(dot + 1);
+  return interp(dict[section]?.[subkey] ?? fallback[section]?.[subkey] ?? key, vars);
+}
+
 export function useTranslation() {
-  const dict = translations[lang] as unknown as Record<
-    string,
-    Record<string, string>
-  >;
-  const fallback = translations.en as unknown as Record<
-    string,
-    Record<string, string>
-  >;
-
-  function t(
-    key: string,
-    vars?: Record<string, string | number>,
-  ): string {
-    const dot = key.indexOf('.');
-    if (dot === -1) return key;
-    const section = key.slice(0, dot);
-    const subkey = key.slice(dot + 1);
-    const str =
-      dict[section]?.[subkey] ?? fallback[section]?.[subkey] ?? key;
-    return interp(str, vars);
-  }
-
   return { t, lang };
+}
+
+/** "vor 3 Tagen" / "3 days ago" */
+export function timeAgo(date: string | Date): string {
+  return formatDistanceToNow(new Date(date), { addSuffix: true, locale: lang === 'de' ? de : enUS });
 }
 
 // Convenience: credits string with built-in pluralisation

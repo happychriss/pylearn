@@ -95,6 +95,12 @@ function PinInput({ value, onChange, onComplete, disabled }: {
   );
 }
 
+const LOGIN_ERRORS: Record<number, string> = {
+  401: 'ui.login_wrong',
+  403: 'ui.login_paused',
+  429: 'ui.login_too_many',
+};
+
 export default function Landing() {
   setSessionType('admin');
   const { t } = useTranslation();
@@ -131,13 +137,13 @@ export default function Landing() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setStudentError(data.error || 'Login failed');
+        setStudentError(LOGIN_ERRORS[res.status] ? t(LOGIN_ERRORS[res.status]) : t('ui.login_failed'));
         setStudentLoading(false);
         return;
       }
       window.location.href = '/workspace';
     } catch {
-      setStudentError('Something went wrong. Please try again.');
+      setStudentError(t('ui.login_error'));
       setStudentLoading(false);
     }
   };

@@ -18,7 +18,9 @@ import {
 // Largest single message a browser may send (a run with all its files). The ws
 // default is 100 MiB, which one crafted message could use to exhaust memory.
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
-const MAX_FILES_PER_RUN = 30;
+// The teacher workspace holds the whole program library, so this must stay well
+// above its size. The total is still capped by MAX_PAYLOAD_BYTES.
+const MAX_FILES_PER_RUN = 100;
 const MAX_FILE_CHARS = 512 * 1024;
 const MAX_INPUT_CHARS = 8 * 1024;
 const MAX_HELP_MESSAGE_CHARS = 500;
@@ -93,7 +95,7 @@ function safeSend(client: WsClient, payload: string, droppable = false): void {
   if (droppable && client.droppedOutput && ws.bufferedAmount < MAX_BUFFERED_BYTES / 4) {
     client.droppedOutput = false;
     try {
-      ws.send(JSON.stringify({ type: "pty-output", data: "\r\n[Slow connection — some output was skipped.]\r\n" }));
+      ws.send(JSON.stringify({ type: "pty-output", data: "\r\n[Langsame Verbindung: Ein Teil der Ausgabe fehlt.]\r\n" }));
     } catch { /* closing */ }
   }
   try {
@@ -279,7 +281,7 @@ export function setupWebSocket(server: Server) {
  * with a clear message, and close sockets so clients reconnect to the new server.
  */
 export function shutdownWebSocket(): void {
-  stopAllPtySessions("\r\n[The server is restarting — your program was stopped. Please run it again in a few seconds.]\r\n");
+  stopAllPtySessions("\r\n[Der Server startet neu, dein Programm wurde gestoppt. Führe es in ein paar Sekunden noch einmal aus.]\r\n");
   const payload = JSON.stringify({ type: "server-restarting" });
   clients.forEach((client) => safeSend(client, payload));
   clients.forEach((_client, ws) => {
@@ -424,7 +426,7 @@ function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
       const userId = client.userId;
       const files = parseRunFiles(msg);
       if (!files) {
-        safeSend(client, JSON.stringify({ type: "pty-output", data: "\r\n[Your program is too big to run.]\r\n" }));
+        safeSend(client, JSON.stringify({ type: "pty-output", data: "\r\n[Dein Programm ist zu groß zum Ausführen.]\r\n" }));
         safeSend(client, JSON.stringify({ type: "pty-exit", exitCode: 1 }));
         return;
       }

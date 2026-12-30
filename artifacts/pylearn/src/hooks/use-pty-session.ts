@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { useWebSocket } from './use-websocket';
+import { t } from '@/lib/i18n';
 
 const OFFLINE_MESSAGE =
-  '\r\n[No connection to the server right now — reconnecting. Please press Run again in a moment.]\r\n';
+  `\r\n${t('ui.offline')}\r\n`;
 const RESTART_MESSAGE =
-  '\r\n[The server is restarting. Please wait a few seconds and press Run again.]\r\n';
+  `\r\n${t('ui.restarting')}\r\n`;
 
 export function usePtySession() {
   const [isRunning, setIsRunningState] = useState(false);

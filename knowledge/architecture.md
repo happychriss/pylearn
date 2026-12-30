@@ -150,6 +150,8 @@ The provider call lives in `lib/ai-provider.ts`. OpenAI model: `gpt-5.4-mini` (`
 The current file is sent inside the last user message (not as an extra system message, which Anthropic and Gemini dropped).
 `pnpm --filter @workspace/api-server ai-eval` checks the real AI against 18 classroom scenarios (see `docs/test-scenarios.md`).
 
+**Daily privacy check:** before a student's first AI contact of the day, `StudentWorkspace` shows the `AiPrivacyCheck` window over the still visible workspace (three rules plus an optional three-card quiz). It appears when the teacher switches from off to an AI mode, or when a workspace opens with an AI mode already set. It never appears while the mode is `off`. When due, it replaces the "AI mode changed" notice. `use-daily-ai-privacy-check.ts` stores the day per user in `localStorage`, so another browser shows it again.
+
 **Agent diff pipeline:**
 1. AI returns `---SUGGESTION---` JSON block with a `changes` array of `{old_text, new_text}` pairs
 2. Server runs `applyChanges()`: each `old_text` must match **exactly once** in the current file — missing or ambiguous = error shown in chat, no apply button
@@ -175,15 +177,9 @@ Key files: `routes/ai.ts`, `components/workspace/AiPanel.tsx`, `hooks/use-chat-s
 
 A zero-dependency, lightweight i18n layer — no external library.
 
-**Language detection:** runs once at module load (not in a hook/effect) using `navigator.language`. Detects German (`startsWith('de')`), falls back to English for all other locales.
+**Language:** German for everyone, whatever the browser is set to. A build with `VITE_PYLEARN_LANG=en` is English.
 
-```ts
-const lang: Lang =
-  typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('de')
-    ? 'de' : 'en';
-```
-
-**API:** `useTranslation()` returns `{ t, lang }`.
+**API:** `useTranslation()` returns `{ t, lang }`; `t` can also be imported directly in hooks and socket handlers. `timeAgo(date)` gives localized relative times.
 - `t(key, vars?)` — resolves dot-notation keys (e.g. `'landing.badge'`, `'common.cancel'`), interpolates `{{var}}` placeholders, falls back to English if a German key is missing.
 - `lang` — `'en'` | `'de'`, useful for conditional rendering.
 
@@ -211,8 +207,8 @@ This is intentional/confirmed behaviour (verified 2026-06-13), not an oversight.
 
 1. **Explicit assign** — `POST /api/admin/programs/:id/assign` (teacher clicks "Assign" in `AdminDashboard.tsx` → `handleAssignProgram`). Inserts a `filesTable` row with the template's `filename` + `content`.
 2. **Default program on first login** — handled in `routes/auth.ts`:
-   - On **teacher/admin login** (`upsertUser`, the shared chokepoint for local + Google OAuth + mobile auth), `ensureDefaultProgram()` makes sure a template named **`hello_world.py`** exists in the Programs menu; if missing it creates one with content `print("Welcome")`. Idempotent — never duplicates.
-   - On a **student's first login** (`/auth/student-login`, when the student has zero files), their first file is seeded as `hello_world.py` copied from that template (falling back to inline `print("Welcome")` if the template somehow isn't there yet).
+   - On **teacher/admin login** (`upsertUser`, the shared chokepoint for local + Google OAuth + mobile auth), `ensureDefaultProgram()` seeds `hello_world.py` only if the Programs library is **empty**. A library with its own programs is left alone.
+   - On a **student's first login** (`/auth/student-login`, when the student has zero files), `findStarterProgram()` picks their first file: `hello_world.py` if the library has it, otherwise the first program by filename (so `01_...py` in a numbered course).
    - Constants `DEFAULT_PROGRAM_FILENAME` / `DEFAULT_PROGRAM_CONTENT` in `auth.ts` define the default. (This replaced an older hardcoded `my_adventure.py` adventure-script starter.)
 
 There is also a separate teacher-authored `demo_adventure.py` template that ships as sample content — unrelated to the default-program logic above.

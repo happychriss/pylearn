@@ -67,20 +67,24 @@ function setOidcCookie(res: Response, name: string, value: string) {
   });
 }
 
-// Default program seeded into the admin Programs menu and given to new
-// students on first login. Created on teacher login if it doesn't exist yet.
+// Fallback program, seeded into the admin Programs menu only while the library is empty.
 const DEFAULT_PROGRAM_FILENAME = "hello_world.py";
-const DEFAULT_PROGRAM_CONTENT = 'print("Welcome")\n';
+const DEFAULT_PROGRAM_CONTENT = 'print("Willkommen!")\n';
 
-// Ensure the default `hello_world.py` program template exists. Called when a
-// teacher/admin logs in: if the program is already available, do nothing;
-// otherwise create it so every new student has a default program to receive.
-async function ensureDefaultProgram(adminId: string) {
-  const [existing] = await db
+// The program a new student starts with: `hello_world.py` if the library has it,
+// otherwise the first program by filename (e.g. `01_...py` of a numbered course).
+async function findStarterProgram() {
+  const programs = await db
     .select()
     .from(programTemplatesTable)
-    .where(eq(programTemplatesTable.filename, DEFAULT_PROGRAM_FILENAME));
-  if (existing) return;
+    .orderBy(programTemplatesTable.filename, programTemplatesTable.id);
+  return programs.find((p) => p.filename === DEFAULT_PROGRAM_FILENAME) ?? programs[0];
+}
+
+// Called when a teacher/admin logs in, so every new student has a program to receive.
+// A library with its own programs is left alone.
+async function ensureDefaultProgram(adminId: string) {
+  if (await findStarterProgram()) return;
 
   await db.insert(programTemplatesTable).values({
     filename: DEFAULT_PROGRAM_FILENAME,
@@ -88,7 +92,7 @@ async function ensureDefaultProgram(adminId: string) {
     createdByAdminId: adminId,
   });
   console.log(
-    `[auth] Default program "${DEFAULT_PROGRAM_FILENAME}" was missing — created it.`,
+    `[auth] Programs library was empty — created "${DEFAULT_PROGRAM_FILENAME}".`,
   );
 }
 
@@ -408,17 +412,13 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     .where(eq(filesTable.userId, user.id));
 
   if (existingFiles.length === 0) {
-    // Seed the new student from the default program. The teacher login flow
-    // guarantees it exists, but fall back to the built-in content just in case.
-    const [defaultProgram] = await db
-      .select()
-      .from(programTemplatesTable)
-      .where(eq(programTemplatesTable.filename, DEFAULT_PROGRAM_FILENAME));
+    // Never a blank editor: fall back to the built-in content if the library is empty.
+    const starter = await findStarterProgram();
 
     await db.insert(filesTable).values({
       userId: user.id,
-      filename: DEFAULT_PROGRAM_FILENAME,
-      content: defaultProgram?.content ?? DEFAULT_PROGRAM_CONTENT,
+      filename: starter?.filename ?? DEFAULT_PROGRAM_FILENAME,
+      content: starter?.content ?? DEFAULT_PROGRAM_CONTENT,
     });
   }
 

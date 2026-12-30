@@ -15,19 +15,19 @@ if (/fly\.dev/.test(BASE)) { console.error('Refusing to run against production.'
   await page.keyboard.press('Control+A'); await page.keyboard.press('Delete');
   await page.evaluate(() => navigator.clipboard.writeText("import time\nfor i in range(100):\n    print('tick', i)\n    time.sleep(0.5)\n"));
   await page.keyboard.press('Control+V');
-  await page.getByRole('button', { name: /^Run$/ }).click();
+  await page.getByRole('button', { name: /^Ausführen$/ }).click();
   await page.waitForTimeout(3000);
   const t0 = Date.now();
   execSync(`docker restart -t 10 ${process.env.CONTAINER || 'pylearn-test'}`);
   console.log('restart took', Date.now() - t0, 'ms');
   const out = () => page.evaluate(() => [...document.querySelectorAll('.xterm-rows')].map(e => e.innerText).join('\n'));
   // The running program is gone: the UI must not stay stuck on "Stop"
-  await page.getByRole('button', { name: /^Run$/ }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: /^Ausführen$/ }).waitFor({ timeout: 60000 });
   console.log('PASS | UI back to Run after restart |', Date.now() - t0, 'ms');
   console.log('terminal tail:', (await out()).split('\n').filter(Boolean).slice(-3).join(' / '));
   let ok = false;
   for (let i = 0; i < 30 && !ok; i++) {
-    await page.getByRole('button', { name: /^Run$/ }).click().catch(() => {});
+    await page.getByRole('button', { name: /^Ausführen$/ }).click().catch(() => {});
     await page.waitForTimeout(2000);
     ok = /tick 1\b/.test((await out()).split('[Stopped]').pop() || '') || /tick 2/.test(await out());
   }

@@ -18,7 +18,7 @@ async function setCode(page, code) {
   await page.evaluate(async (c) => { await navigator.clipboard.writeText(c); }, code);
   await page.keyboard.press('Control+V');
 }
-async function run(page) { await page.getByRole('button', { name: /^Run$/ }).click(); }
+async function run(page) { await page.getByRole('button', { name: /^Ausführen$/ }).click(); }
 async function waitOut(page, re, ms) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) { const t = await outputText(page); if (re.test(t)) return { ok: true, ms: Date.now() - t0, t }; await page.waitForTimeout(250); }
@@ -69,8 +69,8 @@ async function waitOut(page, re, ms) {
   await run(page);
   await page.waitForTimeout(3000);
   t0 = Date.now();
-  await page.getByRole('button', { name: /^Stop$/ }).click();
-  await page.getByRole('button', { name: /^Run$/ }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: /^Stopp$/ }).click();
+  await page.getByRole('button', { name: /^Ausführen$/ }).waitFor({ timeout: 20000 });
   rec('Endless loop can be stopped with Stop', true, `${Date.now() - t0} ms to Run button`);
 
   // 6. Printing endless loop is capped / stoppable, UI stays responsive
@@ -78,8 +78,8 @@ async function waitOut(page, re, ms) {
   await run(page);
   await page.waitForTimeout(5000);
   t0 = Date.now();
-  await page.getByRole('button', { name: /^Stop$/ }).click({ timeout: 20000 });
-  await page.getByRole('button', { name: /^Run$/ }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: /^Stopp$/ }).click({ timeout: 20000 });
+  await page.getByRole('button', { name: /^Ausführen$/ }).waitFor({ timeout: 30000 });
   rec('Flooding print loop: UI responsive, Stop works', true, `${Date.now() - t0} ms`);
 
   // 7. input()

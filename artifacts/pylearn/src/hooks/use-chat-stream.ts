@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '@/lib/i18n';
 import { ChatMessage } from '@workspace/api-client-react';
 
 export interface ParsedSuggestion {
@@ -125,7 +126,7 @@ export function useChatStream() {
     } catch (err) {
       console.error(err);
       setMessages(prev => 
-        prev.map(m => m.id === astMsgId ? { ...m, content: 'Sorry, I encountered an error.' } : m)
+        prev.map(m => m.id === astMsgId ? { ...m, content: t('ui.chat_error') } : m)
       );
     } finally {
       setIsStreaming(false);
