@@ -6,20 +6,20 @@ import { setSessionType } from '@/lib/session-type';
 
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { Sidebar } from '@/components/workspace/Sidebar';
-import { EditorPanel } from '@/components/workspace/EditorPanel';
+import { EditorPanel, undoInActiveFile } from '@/components/workspace/EditorPanel';
 import { AiPanel } from '@/components/workspace/AiPanel';
 import { AiChatPanel } from '@/components/workspace/AiChatPanel';
 import { AiPrivacyCheck } from '@/components/workspace/AiPrivacyCheck';
 import { Terminal } from '@/components/workspace/Terminal';
 import { OutputPanel } from '@/components/workspace/OutputPanel';
-import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, useGetTeacherLibrary, useResetTeacherFile, getGetTeacherLibraryQueryKey, type ProjectFile, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
+import { useListFiles, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, useGetTeacherLibrary, useResetTeacherFile, getGetTeacherLibraryQueryKey, type ProjectFile, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
 import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import type { editor as MonacoEditor } from 'monaco-editor';
 import { usePtySession } from '@/hooks/use-pty-session';
 import { useWebSocket } from '@/hooks/use-websocket';
-import { useThrottledCallback } from '@/hooks/use-throttled-callback';
+import { useSharedFiles } from '@/hooks/use-shared-files';
+import { forgetDrafts } from '@/lib/shared-files';
 import { useDisplayEvents } from '@/hooks/use-display-events';
 import { isAiMode, useDailyAiPrivacyCheck } from '@/hooks/use-daily-ai-privacy-check';
 import { toast } from '@/hooks/use-toast';
@@ -57,20 +57,16 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const { data: library } = useGetTeacherLibrary({ query: { queryKey: getGetTeacherLibraryQueryKey(), enabled: isAuthenticated && !!isTeacherDemo } });
   const resetFile = useResetTeacherFile();
   const queryClient = useQueryClient();
-  const updateFile = useUpdateFile();
   const helpReq = useCreateHelpRequest();
 
   const {
     setOpenFiles,
     setActiveFile,
     activeFileId,
-    unsavedChanges,
-    clearUnsavedContent,
-    updateOpenFileContent,
+    liveText,
+    unsaved,
     isAiChatOpen,
     toggleAiChat,
-    updateUnsavedContent,
-    clearAllUnsaved,
   } = useWorkspaceStore();
 
   const { isRunning, runCode, sendInput, stopCode, listen } = usePtySession();
@@ -109,21 +105,9 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const [aiPanelWidth, setAiPanelWidth] = useState(320);
   const aiResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const { emit, on, onConnect, status: wsStatus } = useWebSocket('/api/ws');
-  // Throttled live-mirror of edits to any teacher viewing this workspace.
-  const emitFileChanged = useThrottledCallback((content: string, filename: string | undefined, fileId: number) => {
-    emit('file-changed', { room: user?.id, content, filename, fileId });
-  }, 120);
+  const shared = useSharedFiles();
   const terminalRef = useRef<XTerm | null>(null);
   const outputPresentRef = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveIndicatorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // fileId + content stashed in refs so the autosave closure always reads the latest values
-  const autosaveFileId = useRef<number | null>(null);
-  const autosaveContent = useRef<string>('');
-  const lastSaveRef = useRef<Promise<unknown>>(Promise.resolve());
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-
   // Track browser fullscreen state (ESC key or other exit paths)
   useEffect(() => {
     const handler = () => setIsPresenting(!!document.fullscreenElement);
@@ -168,6 +152,15 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     return () => { cleanup(); };
   }, [user?.id, emit, onConnect, refetchSheets]);
 
+  // The teacher's view follows the file the student has in front of them.
+  useEffect(() => {
+    if (activeFileId === null) return;
+    const tell = () => emit('active-file', { fileId: activeFileId });
+    tell();
+    const cleanup = onConnect(tell);
+    return () => { cleanup(); };
+  }, [activeFileId, emit, onConnect]);
+
   useEffect(() => {
     const cleanup = listen(
       (data) => {
@@ -188,17 +181,10 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   useEffect(() => {
     const off1 = on('admin-joined', () => setTeacherViewing(true));
     const off2 = on('admin-left', () => setTeacherViewing(false));
-    const off3 = on('co-edit-delta', (msg: Record<string, unknown>) => {
-      const targetFileId = msg.fileId as number | undefined;
-      if (msg.userId !== user?.id && targetFileId) {
-        updateUnsavedContent(targetFileId, msg.content as string);
-      }
-    });
-    const off4 = on('file-changed', (msg: Record<string, unknown>) => {
-      const targetFileId = msg.fileId as number | undefined;
-      if (msg.userId !== user?.id && targetFileId) {
-        updateUnsavedContent(targetFileId, msg.content as string);
-      }
+    // The teacher changed a file that is not open here: Run needs its new text.
+    const off3 = on('file-saved', (msg: Record<string, unknown>) => {
+      if (useWorkspaceStore.getState().liveText[msg.fileId as number] !== undefined) return;
+      queryClient.invalidateQueries({ queryKey: getListFilesQueryKey({}) });
     });
     const offCredits = on('credits-changed', () => refetchProfile());
     const off5 = on('ai-mode-changed', (msg: Record<string, unknown>) => setPendingModeChange((msg.mode as string) || 'updated'));
@@ -206,16 +192,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     const off7 = on('session-terminated', (msg: Record<string, unknown>) => {
       setSessionTerminatedReason((msg.reason as string) || 'kicked');
     });
-    return () => { off1(); off2(); off3(); off4(); off5(); off6(); off7(); offCredits(); };
-  }, [on, user?.id, updateUnsavedContent, refetchSheets, refetchProfile]);
-
-  // Clean up timers on unmount
-  useEffect(() => {
-    return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-      if (saveIndicatorTimerRef.current) clearTimeout(saveIndicatorTimerRef.current);
-    };
-  }, []);
+    return () => { off1(); off2(); off3(); off5(); off6(); off7(); offCredits(); };
+  }, [on, queryClient, refetchSheets, refetchProfile]);
 
   if (isLoading) {
     return <div className="h-dvh w-full flex items-center justify-center bg-background text-muted-foreground">{t('workspace.loading')}</div>;
@@ -240,7 +218,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
           </p>
           <Button
             onClick={async () => {
-              clearAllUnsaved();
+              forgetDrafts();
               await fetch('/api/auth/student-logout', { method: 'POST', credentials: 'include' });
               window.location.href = '/';
             }}
@@ -256,7 +234,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
 
   const handleLogout = async () => {
-    clearAllUnsaved();
+    await shared?.deliver();
+    forgetDrafts();
     await fetch('/api/auth/student-logout', { method: 'POST', credentials: 'include' });
     window.location.href = '/';
   };
@@ -281,41 +260,17 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   /** Teacher workspace: put the library text back into one file. */
   const handleResetFile = async (file: ProjectFile) => {
     try {
-      // A pending or running autosave of this file must not bring the old text back.
-      if (autosaveFileId.current === file.id && autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-      await lastSaveRef.current;
       const updated = await resetFile.mutateAsync({ id: file.id });
       await queryClient.cancelQueries({ queryKey: getListFilesQueryKey({}) });
       queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), old => old?.map(f => f.id === file.id ? updated : f));
-      updateOpenFileContent(file.id, updated.content);
-      clearUnsavedContent(file.id);
       toast({ title: t('sidebar.reset_done'), description: file.filename });
     } catch {
       toast({ title: t('ui.error'), description: t('sidebar.reset_error'), variant: 'destructive' });
     }
   };
 
-  const triggerSave = (fileId: number, content: string, showToast = false) => {
-    setSaveStatus('saving');
-    lastSaveRef.current = updateFile.mutateAsync({ id: fileId, data: { content } }, {
-      onSuccess: () => {
-        // Update openFiles cache BEFORE clearing unsaved changes so EditorPanel
-        // doesn't fall back to the stale TanStack Query cache content on re-render.
-        updateOpenFileContent(fileId, content);
-        clearUnsavedContent(fileId);
-        setSaveStatus('saved');
-        if (saveIndicatorTimerRef.current) clearTimeout(saveIndicatorTimerRef.current);
-        saveIndicatorTimerRef.current = setTimeout(() => setSaveStatus('idle'), 1500);
-        if (showToast) toast({ title: t('ui.saved'), description: t('ui.file_saved') });
-      },
-      onError: () => setSaveStatus('idle'),
-    }).catch(() => {});
-  };
-
   const handleSave = () => {
-    if (!activeFileId || !unsavedChanges[activeFileId]) return;
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    triggerSave(activeFileId, unsavedChanges[activeFileId]);
+    if (activeFileId) shared?.get(activeFileId)?.session.save();
   };
 
   const handleRun = () => {
@@ -326,7 +281,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
       .filter(f => !f.filename.endsWith('.prompt'))
       .map(f => ({
         filename: f.filename,
-        content: unsavedChanges[f.id] ?? f.content,
+        content: liveText[f.id] ?? f.content,
       }));
     terminalRef.current?.clear();
     setConsoleHasOutput(false);
@@ -344,35 +299,12 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     });
   };
 
-  const handleEditorChange = (content: string) => {
-    if (activeFileId) {
-      updateUnsavedContent(activeFileId, content);
-      const filename = files?.find(f => f.id === activeFileId)?.filename;
-      emitFileChanged(content, filename, activeFileId);
-
-      // Autosave: stash latest values in refs so the timeout closure is never stale
-      autosaveFileId.current = activeFileId;
-      autosaveContent.current = content;
-      setSaveStatus('idle');
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-      autosaveTimerRef.current = setTimeout(() => {
-        if (autosaveFileId.current !== null) {
-          triggerSave(autosaveFileId.current, autosaveContent.current);
-        }
-      }, 2000);
-    }
-  };
-
   const handlePresent = () => {
     outputPresentRef.current?.requestFullscreen();
   };
 
-  const handleEditorMount = (editor: MonacoEditor.IStandaloneCodeEditor) => {
-    editorRef.current = editor;
-  };
-
   const activeFile = files?.find(f => f.id === activeFileId);
-  const isDirty = activeFileId ? unsavedChanges[activeFileId] !== undefined : false;
+  const isDirty = activeFileId ? !!unsaved[activeFileId] : false;
   const isChatMode = aiConfig?.mode === 'chat';
   const isAiEnabled = aiConfig?.mode !== 'off';
   const aiCredits = (profile as Record<string, unknown> | undefined)?.aiCredits as number | undefined;
@@ -637,9 +569,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                             {activeFile && (
                               <span className="text-primary-foreground/60 text-xs truncate">
                                 {activeFile.filename}
-                                {saveStatus === 'saved' && <span className="ml-1 text-green-300">✓</span>}
-                                {saveStatus === 'saving' && <span className="ml-1 opacity-60">↑</span>}
-                                {saveStatus === 'idle' && isDirty && <span className="ml-1">•</span>}
+                                {isDirty ? <span className="ml-1">•</span> : <span className="ml-1 text-green-300">✓</span>}
                               </span>
                             )}
                           </div>
@@ -647,13 +577,13 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                             {!isChatMode && (
                               <>
                                 <Button variant="ghost" size="sm"
-                                  onClick={() => editorRef.current?.trigger('keyboard', 'undo', null)}
+                                  onClick={() => undoInActiveFile(shared, 'undo')}
                                   className={PANEL_HEADER_BTN}
                                   title={t('ui.undo')}>
                                   <Undo2 className="w-3 h-3" />
                                 </Button>
                                 <Button variant="ghost" size="sm"
-                                  onClick={() => editorRef.current?.trigger('keyboard', 'redo', null)}
+                                  onClick={() => undoInActiveFile(shared, 'redo')}
                                   className={PANEL_HEADER_BTN}
                                   title={t('ui.redo')}>
                                   <Redo2 className="w-3 h-3" />
@@ -661,7 +591,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                                 <div className="w-px h-4 bg-white/20 mx-0.5" />
                                 <Button variant="ghost" size="sm"
                                   onClick={handleSave}
-                                  disabled={!isDirty || updateFile.isPending}
+                                  disabled={!isDirty}
                                   className={PANEL_HEADER_BTN}>
                                   <Save className="w-3 h-3" /> {t('workspace.save')}
                                 </Button>
@@ -694,7 +624,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                           </div>
                         </div>
                         <div className="flex-1 overflow-hidden">
-                          <EditorPanel onContentChange={handleEditorChange} onEditorMount={handleEditorMount} />
+                          <EditorPanel shared={shared} />
                         </div>
                       </div>
                     </Panel>

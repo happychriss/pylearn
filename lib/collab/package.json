@@ -1,0 +1,13 @@
+{
+  "name": "@workspace/collab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "lib0": "^0.2.114",
+    "yjs": "^13.6.27"
+  }
+}

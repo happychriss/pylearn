@@ -249,6 +249,7 @@ const translations = {
       source_code: 'Source Code',
       output: 'Output',
       read_only: 'READ ONLY',
+      student_here: 'The student has this file open',
       terminal_label: 'Student Terminal (read-only)',
     },
     ai_panel: {
@@ -695,6 +696,7 @@ const translations = {
       source_code: 'Code',
       output: 'Ausgabe',
       read_only: 'NUR LESEN',
+      student_here: 'Das Kind hat diese Datei offen',
       terminal_label: 'Sch\u00fcler-Terminal (nur lesen)',
     },
     ai_panel: {

@@ -39,14 +39,14 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
   const [input, setInput] = useState('');
   const { messages, sendMessage, isStreaming, removeSuggestion } = useChatStream();
   const noCredits = credits !== undefined && credits <= 0;
-  const { activeFileId, openFiles, unsavedChanges, updateUnsavedContent, updateOpenFileContent, clearUnsavedContent } = useWorkspaceStore();
+  const { activeFileId, openFiles, liveText } = useWorkspaceStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const acceptSuggestion = useAcceptSuggestion();
   const rejectSuggestion = useRejectSuggestion();
   const queryClient = useQueryClient();
 
   const activeFile = openFiles.find(f => f.id === activeFileId);
-  const currentCode = activeFileId ? (unsavedChanges[activeFileId] ?? activeFile?.content ?? '') : '';
+  const currentCode = activeFileId ? (liveText[activeFileId] ?? activeFile?.content ?? '') : '';
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -74,13 +74,8 @@ export function AiPanel({ credits, mode, onCreditUsed }: AiPanelProps) {
       } },
       {
         onSuccess: (updatedFile) => {
-          // File is already saved in DB by the accept API call — sync local state.
-          updateOpenFileContent(activeFileId, updatedFile.content);
-          clearUnsavedContent(activeFileId);
-          // The Run button builds its file list from the useListFiles query cache
-          // (`unsavedChanges[id] ?? file.content`). That cache only refetches every 5s,
-          // so without this write a Run fired right after Accept would execute the OLD
-          // code. Patch the cache immediately to close the race.
+          // The server put the suggestion into the shared file, so the editor already has it.
+          // The file list only refetches every few seconds: patch it for files that are not open.
           queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), (old) =>
             old?.map(f => f.id === activeFileId ? { ...f, content: updatedFile.content } : f)
           );

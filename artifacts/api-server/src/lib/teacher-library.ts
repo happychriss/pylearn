@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, filesTable, programTemplatesTable, promptTemplatesTable, teacherLibraryCopiesTable } from "@workspace/db";
+import { collab } from "./collab";
 import { planLibrarySync, promptFilename, uniqueByFilename, type LibraryItem } from "./library-sync";
 
 export const TEACHER_DEMO_ID = "teacher-demo";
@@ -23,6 +24,8 @@ export async function listLibrary(): Promise<LibraryItem[]> {
  */
 export async function syncTeacherLibrary(): Promise<void> {
   const library = await listLibrary();
+  // Typing that is not saved yet counts as edited by the teacher.
+  await collab.flush(TEACHER_DEMO_ID);
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"assign:" + TEACHER_DEMO_ID}))`);
     const files = await tx.select().from(filesTable).where(eq(filesTable.userId, TEACHER_DEMO_ID));
@@ -58,19 +61,23 @@ export async function syncTeacherLibrary(): Promise<void> {
       });
     }
   });
+  await collab.refresh(TEACHER_DEMO_ID);
 }
 
 /** Put the current library text back into one of the teacher's files. Null if there is no such library file. */
 export async function resetTeacherFile(fileId: number): Promise<typeof filesTable.$inferSelect | null> {
   const library = await listLibrary();
-  return db.transaction(async (tx) => {
+  const [reset] = await db.transaction(async (tx) => {
     const [file] = await tx.select().from(filesTable).where(and(eq(filesTable.id, fileId), eq(filesTable.userId, TEACHER_DEMO_ID)));
     const item = file && library.find(({ filename }) => filename === file.filename);
-    if (!item) return null;
-    const [updated] = await tx.update(filesTable).set({ content: item.content }).where(eq(filesTable.id, fileId)).returning();
+    if (!item) return [];
     const copy = { filename: item.filename, sourceContent: item.content };
     await tx.insert(teacherLibraryCopiesTable).values({ fileId, ...copy })
       .onConflictDoUpdate({ target: teacherLibraryCopiesTable.fileId, set: copy });
-    return updated;
+    return [item];
   });
+  if (!reset) return null;
+  await collab.write(fileId, reset.content);
+  const [updated] = await db.select().from(filesTable).where(eq(filesTable.id, fileId));
+  return updated ?? null;
 }

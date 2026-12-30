@@ -5,6 +5,8 @@ import { getSession } from "./auth";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import cookie from "cookie";
+import { collab, onFileSaved } from "./collab";
+import type { DocClient } from "./collab-hub";
 import {
   startPtySession,
   sendPtyInput,
@@ -42,6 +44,10 @@ interface WsClient {
   userId: string;
   role: string;
   room?: string;
+  /** The file this student has in front of them. */
+  activeFileId?: number;
+  /** This browser as the shared-editing hub sees it. */
+  doc: DocClient;
   isAlive: boolean;
   tokens: number;
   lastRefill: number;
@@ -171,6 +177,7 @@ export function setupWebSocket(server: Server) {
   wss.on("connection", (ws, req) => {
     const client: WsClient = {
       ws,
+      doc: { userId: "", role: "", send: (msg) => safeSend(client, JSON.stringify(msg)) },
       userId: "",
       role: "",
       isAlive: true,
@@ -208,7 +215,7 @@ export function setupWebSocket(server: Server) {
       }
       if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
       try {
-        handleMessage(client, msg, ws);
+        handleMessage(client, msg);
       } catch (err) {
         console.error("[websocket] handler failed for", msg.type, "from", client.userId, err);
       }
@@ -216,7 +223,8 @@ export function setupWebSocket(server: Server) {
 
     ws.on("message", (raw) => {
       if (!authed) {
-        if (pending.length < 50) pending.push(raw);
+        // A teacher workspace re-opens every visited program after a reconnect.
+        if (pending.length < 150) pending.push(raw);
         return;
       }
       handleRaw(raw);
@@ -228,6 +236,8 @@ export function setupWebSocket(server: Server) {
         broadcastToAdmins({ type: "user-offline", userId: client.userId });
       }
       clients.delete(ws);
+      collab.drop(client.doc);
+      if (client.room) notifyViewers(client.room);
     });
 
     authenticateWs(req).then((auth) => {
@@ -235,6 +245,8 @@ export function setupWebSocket(server: Server) {
       if (auth) {
         client.userId = auth.userId;
         client.role = auth.role;
+        client.doc.userId = auth.userId;
+        client.doc.role = auth.role;
         if (markOnline(auth.userId)) {
           broadcastToAdmins({ type: "user-online", userId: auth.userId });
         }
@@ -252,6 +264,7 @@ export function setupWebSocket(server: Server) {
         // that ended while the Wi-Fi was down does not leave the Run button stuck.
         safeSend(client, JSON.stringify({ type: "run-state", running: hasPtySession(auth.userId) }));
       }
+      if (auth && auth.role !== "admin") notifyViewers(auth.userId, client);
     }).catch((err) => {
       console.error("[websocket] connection setup failed:", err);
       authed = true;
@@ -303,8 +316,6 @@ interface WsMessage {
   message?: unknown;
   helpId?: unknown;
   studentId?: unknown;
-  content?: unknown;
-  filename?: unknown;
   fileId?: unknown;
   data?: unknown;
   code?: unknown;
@@ -334,15 +345,7 @@ function parseRunFiles(msg: WsMessage): { filename: string; content: string }[] 
   return null;
 }
 
-/** Students may only talk in their own workspace room; admins may join any. */
-function roomFor(client: WsClient, requested: unknown): string {
-  if (client.role === "admin") {
-    return typeof requested === "string" && requested ? requested : client.room || "";
-  }
-  return client.userId;
-}
-
-function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
+function handleMessage(client: WsClient, msg: WsMessage) {
   switch (msg.type) {
     case "ping": {
       safeSend(client, JSON.stringify({ type: "pong" }));
@@ -383,42 +386,49 @@ function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
     case "admin-join-workspace": {
       const studentId = str(msg.studentId, 200);
       if (client.role !== "admin" || !studentId) return;
+      const previous = client.room;
       client.room = studentId;
-      broadcastToRoom(studentId, {
-        type: "admin-joined",
-      }, ws);
+      if (previous && previous !== studentId) notifyViewers(previous);
+      notifyViewers(studentId);
+      clients.forEach((c) => {
+        if (c.userId === studentId && c.activeFileId !== undefined) {
+          safeSend(client, JSON.stringify({ type: "student-file", userId: studentId, fileId: c.activeFileId }));
+        }
+      });
       break;
     }
 
     case "admin-leave-workspace": {
       if (client.role !== "admin") return;
-      broadcastToRoom(client.room || "", {
-        type: "admin-left",
-      }, ws);
+      const left = client.room;
       client.room = undefined;
+      if (left) notifyViewers(left);
       break;
     }
 
-    case "co-edit-delta": {
-      if (client.role !== "admin") return;
-      broadcastToRoom(roomFor(client, msg.room), {
-        type: "co-edit-delta",
-        content: str(msg.content, MAX_FILE_CHARS),
-        filename: str(msg.filename, 200),
-        fileId: msg.fileId,
-        userId: client.userId,
-      }, ws);
+    case "active-file": {
+      const fileId = Number(msg.fileId);
+      if (client.role === "admin" || !Number.isInteger(fileId)) return;
+      client.activeFileId = fileId;
+      broadcastToAdminsViewing(client.userId, { type: "student-file", userId: client.userId, fileId });
       break;
     }
 
-    case "file-changed": {
-      broadcastToRoom(roomFor(client, msg.room), {
-        type: "file-changed",
-        content: str(msg.content, MAX_FILE_CHARS),
-        filename: str(msg.filename, 200),
-        fileId: msg.fileId,
-        userId: client.userId,
-      }, ws);
+    // Shared editing, see collab-hub.ts.
+    case "doc-open": {
+      collab.open(client.doc, { ...msg }).catch((err) => console.error("[collab] open failed:", err));
+      break;
+    }
+    case "doc-update": {
+      collab.update(client.doc, { ...msg });
+      break;
+    }
+    case "doc-save": {
+      collab.saveNow(client.doc, { ...msg }).catch((err) => console.error("[collab] save failed:", err));
+      break;
+    }
+    case "doc-close": {
+      collab.close(client.doc, { ...msg });
       break;
     }
 
@@ -431,6 +441,7 @@ function handleMessage(client: WsClient, msg: WsMessage, ws: WebSocket) {
         return;
       }
       const activeFilename = str(msg.activeFilename, 200) ?? files[0].filename;
+      broadcastToAdminsViewing(userId, { type: "run-started", userId });
 
       startPtySession(
         userId,
@@ -507,12 +518,16 @@ export function broadcastToStudents(msg: Record<string, unknown>) {
   });
 }
 
-function broadcastToRoom(room: string, msg: Record<string, unknown>, exclude?: WebSocket) {
-  if (!room) return;
-  const payload = JSON.stringify(msg);
-  clients.forEach((client) => {
-    if (client.ws !== exclude && (client.room === room || client.userId === room)) {
-      safeSend(client, payload);
-    }
+/** Tell a student (or only one of their tabs) whether a teacher is looking right now. */
+function notifyViewers(studentId: string, only?: WsClient) {
+  let watched = false;
+  clients.forEach((c) => { if (c.role === "admin" && c.room === studentId) watched = true; });
+  const payload = JSON.stringify({ type: watched ? "admin-joined" : "admin-left" });
+  clients.forEach((c) => {
+    if (c.userId === studentId && c.role !== "admin" && (!only || c === only)) safeSend(c, payload);
   });
 }
+
+// A file changed that the student does not have open (the teacher edits another one):
+// their list has to be fresh before the next Run.
+onFileSaved(({ fileId, userId }) => broadcastToUser(userId, { type: "file-saved", fileId }));

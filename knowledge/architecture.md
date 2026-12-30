@@ -15,6 +15,7 @@ lib/
   api-spec/       openapi.yaml — source of truth for the API contract
   api-zod/        Zod schemas generated from api-spec (used by server)
   api-client-react/ TanStack Query hooks generated from api-spec (used by frontend)
+  collab/         Shared editing of files: message types, browser session (DocSession), text merge (used by server and frontend)
   auth-web/       Auth utilities shared between server and frontend
   db/             Drizzle ORM schema + client (PostgreSQL)
   integrations/
@@ -41,6 +42,7 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 | `ptyManager.ts` | Spawns Python via node-pty inside a sandbox (see Security Notes → Python sandbox); strips `\x00PYLEARN_DISPLAY\x00` markers, emits `display-event`. Guarantees **exactly one** exit event per run and waits briefly after exit so the last output (tracebacks) is not lost. All limits are env-tunable (`PYLEARN_*`) |
 | `display-protocol.ts` | Pure parser for the `\x00PYLEARN_DISPLAY\x00{json}\x00` marker stream (handles markers split across PTY chunks). Extracted from ptyManager so it is unit-tested |
 | `websocket.ts` | WebSocket server; relays terminal I/O and display events browser ↔ PTY. Per-student output/display/exit events go **only to admins viewing that student's room** (`broadcastToAdminsViewing`). The message listener is attached **before** async auth (messages are buffered), so a Run clicked while reconnecting is not lost. Sends `run-state` on connect and `server-restarting` on shutdown. Limits: 2 MB `maxPayload`, per-socket message rate, students may only use their own room, output skipped when a socket's `bufferedAmount` > 1 MB, dead sockets terminated by a ping/pong check, a student's program is stopped 90 s after their last tab disconnects |
+| `collab-hub.ts` / `collab.ts` | The shared text of every open file, see "Shared Editing". The hub has no DB or WebSocket code, so it is unit-tested; `collab.ts` connects it to the database |
 | `wsState.ts` | In-memory map of active WebSocket connections per user |
 | `auth.ts` | Session auth (DB-backed in `sessionsTable`) + Google OAuth (openid-client) + `LOCAL_AUTH` mode; `cleanupExpiredSessions()` runs hourly |
 | `safety.ts` | Pure input-sanitization helpers (`safeScriptFilename`, `isUnsafePathSegment`, `getSafeReturnTo`); unit-tested |
@@ -66,6 +68,31 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 - `pages/TeacherDemoWorkspace.tsx` — teacher's own coding workspace (see below)
 - `components/workspace/OutputPanel.tsx` — universal output panel (see below)
 - `hooks/use-display-events.ts` — subscribes to `display-event` WebSocket messages
+
+---
+
+## Shared Editing (co-edit)
+
+Student and teacher edit **the same document**, not copies of it. Every open file is a [Yjs](https://docs.yjs.dev) document: each browser sends only its edits, edits from both sides are merged character by character, and nobody's typing is overwritten.
+
+| Piece | Where |
+|---|---|
+| `CollabHub`: one document per open file, merges, forwards edits, saves (0.8 s after the last edit, at least every 2.5 s) | `api-server/src/lib/collab-hub.ts` |
+| `DocSession`: one file in one browser, works offline, resends until confirmed | `lib/collab/src/session.ts` |
+| `SharedFile`: binds a session to a Monaco model, keeps the cursor in place, stores a draft while edits are unconfirmed | `pylearn/src/lib/shared-files.ts` |
+| Message types (`doc-open`, `doc-state`, `doc-update`, `doc-ack`, `doc-saved`, `doc-error`, ...) | `lib/collab/src/protocol.ts` |
+
+**Rules when changing code here:**
+
+- **The server saves, browsers do not.** Never write `project_files.content` past the hub. Use `collab.write()` (AI suggestion, reset and `PATCH /files/:id` do). Code that has to change the table directly calls `collab.flush(userId)` before and `collab.refresh(userId)` after, like `syncTeacherLibrary()`. After deleting a file call `collab.remove()`.
+- **Reading:** the hub can be a moment ahead of the database. API answers use `withLiveText()`; the frontend uses `liveText[file.id] ?? file.content`.
+- **One Monaco model per file**, owned by `SharedFile`. Do not pass `value` or `path` to `<Editor>`: replacing the whole text is what lost typing before.
+- **Undo** is the session's own (`undoInActiveFile`), so it takes back only what this person typed. Monaco's undo would undo the other person's edits too.
+- Monaco's `pasteAs` stays off: it cancels a paste when the text changes meanwhile, for example because the other person types.
+
+**Reconnects and restarts:** on every connect the browser sends which edits it has (`doc-open`), gets the missing ones and sends its own. The document with its history is saved together with the text (table `file_sync_state`, created on first use), so after a deploy or a crash the same document goes on. The history is dropped after 12 hours. If a browser returns even later, texts are merged with `merge3()` instead.
+
+**Teacher view:** it opens the file the student has in front of them (`active-file`, `student-file`) and follows it until the teacher picks another file or turns co-edit on. A dot in the file list marks the student's file. The "teacher is watching" notice comes from the number of connected teachers, so it also goes away when the teacher's tab closes.
 
 ---
 
@@ -251,8 +278,11 @@ Pure logic is deliberately factored into dependency-free modules so tests need n
 - `lib/display-protocol.ts` → `display-protocol.test.ts` (marker parsing, incl. split-across-chunks + malformed JSON)
 - `lib/suggestion-apply.ts` → `suggestion-apply.test.ts` (AI suggestion match/apply)
 - `lib/ai-prompt.ts` → `ai-prompt.test.ts` (every mode gets the reference, the ground rules and only its own level)
+- `lib/collab-hub.ts` and `lib/collab` → `collab-hub.test.ts` — three people type while connections drop, pages reload and the server restarts or crashes, with random timing. Every word must exist exactly once everywhere. `PYLEARN_FUZZ=1000` runs more rounds (default 40)
 - `lib/pylearn-ref.ts` → `pylearn-ref.test.ts` (reference and `pylearn.py` in step, examples run)
 - `lib/ptyManager.ts` → `ptyManager.guard.test.ts` — runs **real Python** misbehaving like students (infinite loop, memory/fork bomb, print/display flood, unterminated marker, disk fill, secrets, background children, Run mashing, fd leak). Needs `python3`; sandbox-only cases run when tests run as root.
+
+**Co-editing in real browsers:** `artifacts/api-server/e2e/co-edit.cjs`, see `docs/test-scenarios.md`. Run it after every change to the editor, the WebSocket or how files are saved.
 
 **Chaos class (load test):** `pnpm --filter @workspace/api-server chaos -- --minutes 5 --server-pid <pid>` runs a full class of bot students (20 by default: good kids, loopers, button mashers, bad Wi-Fi, hackers, AI hammerer) plus a measured canary against a server started with `LOCAL_AUTH=true`, and prints a pass/fail table. It refuses `*.fly.dev`. Use `--no-hackers` against a server without the sandbox. 2026-12-15 result on a 4-core box: new code 10/10 pass; previous `main` had canary Run p95 3.5 s and lost 6 of 8 Run clicks after reconnect.
 

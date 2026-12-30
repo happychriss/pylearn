@@ -20,6 +20,7 @@
 import WebSocket from "ws";
 import { readdirSync, readFileSync } from "node:fs";
 import { monitorEventLoopDelay } from "node:perf_hooks";
+import { DocSession, type ServerDocMessage } from "@workspace/collab";
 
 // The bots themselves can get busy (they parse a lot of output); measure that too,
 // so a slow ping is not blamed on the server when the harness was the slow one.
@@ -65,6 +66,7 @@ let startedAt = Date.now();
 // ── Metrics ──────────────────────────────────────────────────────────────────
 const metrics = {
   canaryRuns: 0,
+  coEditLatencies: [] as number[],
   canaryLatencies: [] as number[], // ms from Run to first output
   canaryLost: 0,                    // runs with no exit within 15 s
   canaryDoubleExit: 0,
@@ -137,7 +139,10 @@ class Tab {
       const ws = new WebSocket(`${WS_URL}?sessionType=student`, { headers: { cookie: `sid_student=${this.kid.sid}` } });
       this.ws = ws;
       metrics.socketsOpened++;
-      ws.on("open", () => resolve());
+      ws.on("open", () => {
+        if (this === this.kid.tab) this.kid.doc?.open(); // like the browser after a reconnect
+        resolve();
+      });
       ws.on("message", (raw) => {
         let m: Msg;
         try { m = JSON.parse(raw.toString()); } catch { return; }
@@ -149,8 +154,10 @@ class Tab {
     });
   }
 
-  send(m: Record<string, unknown>) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  send(m: Record<string, unknown>): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(m));
+    return true;
   }
 
   run(code: string) {
@@ -166,6 +173,27 @@ class Tab {
     const sock = (this.ws as unknown as { _socket?: { pause(): void; resume(): void } })?._socket;
     sock?.pause();
     setTimeout(() => sock?.resume(), ms);
+  }
+}
+
+// ── Typing in a shared file ──────────────────────────────────────────────────
+function shareFile(file: { id: number; content: string }, send: (m: Record<string, unknown>) => boolean): DocSession {
+  const doc = new DocSession({ fileId: file.id, content: file.content, send: (m) => send(m) });
+  doc.open();
+  return doc;
+}
+
+/** One word, letter by letter, at a random place of the text. Each word must exist exactly once at the end. */
+async function typeWord(doc: DocSession, words: string[], who: string) {
+  const word = `[${who}${words.length}abcdefgh]`;
+  words.push(word);
+  // Never inside another word: only at the start or the end.
+  let at = rand() < 0.5 ? 2 : doc.text.length;
+  for (const ch of word) {
+    doc.edit([{ from: at, to: at, insert: ch }]);
+    const next = doc.mark(at + 1);
+    await sleep(between(30, 120));
+    at = next();
   }
 }
 
@@ -196,6 +224,10 @@ class Kid {
   sid = "";
   id = "";
   tabs: Tab[] = [];
+  /** The program this kid edits, live together with the teacher. */
+  fileId = 0;
+  doc: DocSession | null = null;
+  words: string[] = [];
   constructor(public name: string, public persona: Persona, public pin: string) {}
 
   get tab() { return this.tabs[0]; }
@@ -205,7 +237,9 @@ class Kid {
       if (this.persona !== "hacker" && this.persona !== "canary") return;
       for (const re of SECRET_MARKERS) if (re.test(m.data)) metrics.secretsLeaked++;
     }
-    if (m.type === "file-changed" && m.userId && m.userId !== this.id) metrics.pranksDelivered++;
+    // Nobody but the owner and the teacher may read or change a file.
+    if (m.type === "doc-state" && m.fileId !== this.fileId) metrics.pranksDelivered++;
+    if (m.type.startsWith("doc-") && m.fileId === this.fileId) this.doc?.receive(m as unknown as ServerDocMessage);
   }
 
   async login() {
@@ -214,6 +248,13 @@ class Kid {
     this.tabs.push(t);
     await t.open();
     t.send({ type: "join-room", room: this.id });
+    const file = await (await fetch(`${BASE}/api/files`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `sid_student=${this.sid}`, "x-session-type": "student" },
+      body: JSON.stringify({ filename: "texte.py", content: "# " }),
+    })).json() as { id: number; content: string };
+    this.fileId = file.id;
+    this.doc = shareFile(file, (m) => this.tab.send(m));
   }
 
   async live() {
@@ -221,7 +262,7 @@ class Kid {
       case "good": return this.goodKid();
       case "looper": return this.looper();
       case "masher": return this.masher();
-      case "wifi": return this.badWifi();
+      case "wifi": return Promise.all([this.badWifi(), this.typeOffline()]);
       case "hacker": return this.hacker();
       case "ai": return this.aiHammerer();
       case "canary": return this.canary();
@@ -246,13 +287,20 @@ class Kid {
 
   async goodKid() {
     while (!DEADLINE()) {
-      // Typing: file-changed bursts, like the throttled editor.
-      for (let i = 0; i < 5; i++) {
-        this.tab.send({ type: "file-changed", room: this.id, content: `print(${i})`, filename: "main.py", fileId: 1 });
+      for (let i = 0; i < 3; i++) {
+        await typeWord(this.doc!, this.words, "kid");
         await sleep(between(200, 800));
       }
       await this.runAndWait(this.tab, pick([PROGRAMS.hello, PROGRAMS.input, PROGRAMS.turtle, PROGRAMS.chart, PROGRAMS.syntaxError]), 60_000);
       await sleep(between(5_000, 30_000));
+    }
+  }
+
+  /** Keeps typing while the Wi-Fi comes and goes. */
+  async typeOffline() {
+    while (!DEADLINE()) {
+      await typeWord(this.doc!, this.words, "kid");
+      await sleep(between(200, 2_000));
     }
   }
 
@@ -322,7 +370,8 @@ class Kid {
       const victim = canaryKid;
       if (victim) {
         this.tab.send({ type: "join-room", room: victim.id });
-        this.tab.send({ type: "file-changed", room: victim.id, content: "print('hacked by your neighbour')", filename: "main.py", fileId: 1 });
+        this.tab.send({ type: "doc-open", fileId: victim.fileId, req: 1, epoch: null, sv: "" });
+        this.tab.send({ type: "doc-update", fileId: victim.fileId, epoch: "guess", n: 1, update: "AAA=" });
       }
       this.tab.send({ type: "help-requested", message: "HELP ".repeat(500) });
       await sleep(between(2_000, 10_000));
@@ -459,7 +508,30 @@ async function main() {
   const teacher = new WebSocket(`${WS_URL}?sessionType=admin`, { headers: { cookie: `sid=${teacherSid}` } });
   teacher.on("error", () => {});
   const watched = kids.find((k) => k.persona === "looper") ?? kids[0];
-  teacher.on("open", () => teacher.send(JSON.stringify({ type: "admin-join-workspace", studentId: watched.id })));
+  await new Promise((r) => teacher.on("open", r));
+  teacher.send(JSON.stringify({ type: "admin-join-workspace", studentId: watched.id }));
+
+  // The teacher also types along in every program.
+  const teacherDocs = new Map<number, { doc: DocSession; words: string[] }>();
+  teacher.on("message", (raw) => {
+    const m = JSON.parse(raw.toString()) as Msg;
+    if (m.type.startsWith("doc-")) teacherDocs.get(m.fileId as number)?.doc.receive(m as unknown as ServerDocMessage);
+  });
+  for (const k of kids) {
+    const doc = shareFile({ id: k.fileId, content: "# " }, (m) => { teacher.send(JSON.stringify(m)); return true; });
+    teacherDocs.set(k.fileId, { doc, words: [] });
+  }
+  const coEdit = async () => {
+    while (!DEADLINE()) {
+      const { doc, words } = pick([...teacherDocs.values()]);
+      await typeWord(doc, words, "teacher");
+      const kid = kids.find((k) => k.fileId === doc.fileId)!;
+      const t0 = Date.now();
+      const word = words[words.length - 1];
+      while (!kid.doc!.text.includes(word) && Date.now() - t0 < 5_000) await sleep(5);
+      if (kid.persona !== "wifi") metrics.coEditLatencies.push(Date.now() - t0);
+    }
+  };
 
   // ...and everyone presses Run in the same second.
   startedAt = Date.now();
@@ -468,8 +540,20 @@ async function main() {
 
   const sampler = setInterval(sampleServer, 1_000);
   const pingSid = kids.find((k) => k.persona === "good")!.sid;
-  await Promise.all([...kids.map((k) => k.live().catch((e) => console.error(k.name, e))), pinger(pingSid)]);
+  await Promise.all([...kids.map((k) => k.live().catch((e) => console.error(k.name, e))), pinger(pingSid), coEdit()]);
   clearInterval(sampler);
+
+  // Every program must be the same for the kid, the teacher and the database.
+  await sleep(4_000);
+  let textsWrong = 0;
+  for (const k of kids) {
+    const t = teacherDocs.get(k.fileId)!;
+    const row = await (await fetch(`${BASE}/api/files/${k.fileId}`, { headers: { cookie: `sid=${teacherSid}`, "x-session-type": "admin" } })).json() as { content: string };
+    const complete = [...k.words, ...t.words].every((w) => row.content.split(w).length === 2);
+    if (row.content !== k.doc!.text || row.content !== t.doc.text || !complete) textsWrong++;
+    k.doc!.close();
+    t.doc.close();
+  }
 
   // Everyone leaves (closing laptops).
   kids.forEach((k) => k.tabs.forEach((t) => (rand() < 0.5 ? t.drop() : t.close())));
@@ -499,6 +583,8 @@ async function main() {
     ["Run clicks lost after reconnect", `${metrics.reconnectRunLost} of ${metrics.reconnectRunAttempts}`, metrics.reconnectRunLost === 0],
     ["Secrets seen in student output", String(metrics.secretsLeaked), metrics.secretsLeaked === 0],
     ["Pranks delivered to canary editor", String(metrics.pranksDelivered), metrics.pranksDelivered === 0],
+    ["Shared programs wrong or incomplete", `${textsWrong} of ${kids.length}`, textsWrong === 0],
+    ["Teacher's typing visible to the student p50 / p95", `${pct(metrics.coEditLatencies, 50)} / ${pct(metrics.coEditLatencies, 95)} ms`, pct(metrics.coEditLatencies, 95) <= 500],
     ["Student processes left after 2 min", String(leftover), leftover === 0],
     ["Server 5xx errors (excl. AI 503)", String(metrics.serverErrors), metrics.serverErrors === 0],
   ];

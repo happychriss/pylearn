@@ -11,6 +11,7 @@ const TEACHER_DEMO_NAME = "Lehrkraft";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import { withLiveText } from "../lib/collab";
 import { db, usersTable, aiConfigTable, helpRequestsTable, filesTable, studentAccountsTable, sessionsTable, cheatSheetsTable } from "@workspace/db";
 import {
   ListStudentsResponse,
@@ -55,7 +56,7 @@ router.get("/admin/workspace/:studentId", async (req, res): Promise<void> => {
     .from(filesTable)
     .where(eq(filesTable.userId, req.params.studentId));
 
-  res.json(studentFiles);
+  res.json(withLiveText(studentFiles));
 });
 
 router.get("/admin/class-roster", async (req, res): Promise<void> => {

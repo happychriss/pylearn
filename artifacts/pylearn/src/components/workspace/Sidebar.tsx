@@ -27,7 +27,7 @@ interface SidebarProps {
 
 export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile }: SidebarProps) {
   const { t } = useTranslation();
-  const { openFiles, activeFileId, setActiveFile, unsavedChanges } = useWorkspaceStore();
+  const { openFiles, activeFileId, setActiveFile, liveText, unsaved } = useWorkspaceStore();
   const createFile = useCreateFile();
   const deleteFile = useDeleteFile();
   const [newFilename, setNewFilename] = useState('');
@@ -145,11 +145,11 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   };
 
   const renderFile = (file: ProjectFile) => {
-    const isDirty = unsavedChanges[file.id] !== undefined;
+    const isDirty = !!unsaved[file.id];
     const isActive = activeFileId === file.id;
     const libraryItem = library?.find(item => item.filename === file.filename);
     const original = libraryItem?.content;
-    const isChanged = original !== undefined && (unsavedChanges[file.id] ?? file.content) !== original;
+    const isChanged = original !== undefined && (liveText[file.id] ?? file.content) !== original;
     const isPrompt = file.filename.endsWith('.prompt');
     const fullName = isPrompt ? file.filename.replace(/\.prompt$/, '') : file.filename;
     // Under the "To show" heading the prefix only pushes the telling part out of view.

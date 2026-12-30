@@ -3,6 +3,7 @@ import { writeFileSync } from "fs";
 import { monitorEventLoopDelay } from "perf_hooks";
 import app from "./app";
 import { setupWebSocket, shutdownWebSocket } from "./lib/websocket";
+import { collab } from "./lib/collab";
 import { cleanupExpiredSessions } from "./lib/auth";
 import { prepareSandboxFilesystem, SANDBOX_ENABLED, activePtySessionCount } from "./lib/ptyManager";
 import { UPLOAD_BASE } from "./lib/adventureStorage";
@@ -81,17 +82,21 @@ server.listen(port, () => {
 // Graceful shutdown on deploy/restart: tell every browser, stop programs cleanly,
 // then exit. Fly sends SIGTERM (see kill_signal in fly.toml); Ctrl-C sends SIGINT.
 let shuttingDown = false;
-function shutdown(signal: string) {
+async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[server] ${signal} received, shutting down`);
   try { shutdownWebSocket(); } catch (err) { console.error("[server] websocket shutdown failed:", err); }
-  server.close(() => process.exit(0));
-  // Don't wait forever for keep-alive HTTP connections.
-  setTimeout(() => process.exit(0), 3_000).unref();
+  // Don't wait forever for keep-alive HTTP connections or a database that hangs.
+  setTimeout(() => process.exit(0), 5_000).unref();
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+  try { await collab.flush(); } catch (err) { console.error("[server] saving open files failed:", err); }
+  // Give keep-alive connections a moment, but never longer than needed.
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+  process.exit(0);
 }
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
 
 // Periodically purge expired sessions (hourly). Best-effort; errors are logged.
 setInterval(() => {
