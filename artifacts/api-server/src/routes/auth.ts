@@ -408,6 +408,9 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     access_token: "student-session",
   };
 
+  // Only failed attempts count, so a child who logs in and out often is not locked out.
+  loginAttempts.delete(rateLimitKey);
+
   const sid = await createSession(sessionData);
   setStudentSessionCookie(res, sid);
 

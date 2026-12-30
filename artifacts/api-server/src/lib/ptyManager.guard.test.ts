@@ -118,7 +118,7 @@ test("infinite CPU loop is stopped by the CPU limit", async () => {
   const r = await run("while True:\n    pass", { timeoutMs: 20_000 });
   assert.equal(r.exits.length, 1);
   assert.ok(Date.now() - start < 15_000, "CPU limit should stop the loop quickly");
-  assert.match(r.output, /Programm gestoppt/);
+  assert.match(r.output, /zu lange gerechnet/);
 });
 
 test("memory bomb fails inside the run, not the server", async () => {
