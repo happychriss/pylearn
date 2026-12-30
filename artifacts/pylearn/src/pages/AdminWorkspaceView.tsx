@@ -232,8 +232,8 @@ export default function AdminWorkspaceView() {
                         activeFileId === file.id ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-sidebar-accent'
                       }`}
                     >
-                      <FileCode className="w-4 h-4 opacity-70" />
-                      {file.filename}
+                      <FileCode className="w-4 h-4 shrink-0 opacity-70" />
+                      <span className="truncate" title={file.filename}>{file.filename}</span>
                     </div>
                   ))}
                 </div>
