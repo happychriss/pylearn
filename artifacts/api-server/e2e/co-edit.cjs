@@ -107,12 +107,16 @@ async function open(cookieName, sid, url) {
     page, link, errors,
     close: async () => { await ctx.close(); link.close(); },
     pick: (n) => page.getByText(`prog${n}.py`, { exact: true }).first().click(),
-    /** The text on the screen. The test programs are short enough that Monaco renders every line. */
+    /**
+     * The text on the screen. The test programs are short enough that Monaco renders every line.
+     * Long lines are wrapped, so its line ends are not always real ones.
+     */
     text: () => page.evaluate(() => [...document.querySelectorAll('.view-lines .view-line')]
       .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map((l) => l.textContent.replace(/\u00a0/g, ' ')).join('\n')),
     cursorTo: async (word) => {
       await page.locator('.view-line', { hasText: word }).first().click();
       await page.keyboard.press('End');
+      await page.keyboard.press('End'); // the first one stops where a long line is wrapped
     },
     type: (s, delay = 25) => page.keyboard.type(s, { delay }),
   };
@@ -134,18 +138,19 @@ async function openTeacher(kid, { coEdit = true, file = 1 } = {}) {
 const saved = async (kid, n) => (await (await api(`/files/${kid.files[n - 1].id}`, { student: kid.sid })).json()).content;
 
 /** Both screens and the database must end up with the same text, and it must hold every expected piece. */
+const solid = (text) => text.replace(/\s/g, '');
 async function expectSame(kid, n, people, pieces, ms = 9000) {
   let state;
   const ok = await until(async () => {
     const db = (await saved(kid, n)).replace(/\n$/, '');
     const texts = await Promise.all(people.map((p) => p.text()));
     state = { db, texts };
-    return texts.every((t) => t.replace(/\n$/, '') === db) && pieces.every((p) => db.split(p).length === 2);
+    return texts.every((t) => solid(t) === solid(db)) && pieces.every((p) => db.split(p).length === 2);
   }, ms, 250);
   if (ok) return;
   const all = [['database', state.db], ...state.texts.map((t, i) => [`screen ${i + 1}`, t])];
   throw new Error(all.map(([who, t]) => {
-    const bad = pieces.filter((p) => t.split(p).length !== 2);
+    const bad = pieces.filter((p) => solid(t).split(solid(p)).length !== 2);
     return `${who}: ${bad.length ? `lost or doubled ${JSON.stringify(bad)}` : 'has everything'}\n${t.replace(/^/gm, '      | ')}`;
   }).join('\n    '));
 }

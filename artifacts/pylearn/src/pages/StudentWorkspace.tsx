@@ -102,7 +102,8 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     writeStorage(FILES_HIDDEN_KEY, filesHidden ? '0' : '1');
     setFilesHidden(!filesHidden);
   };
-  const [aiPanelWidth, setAiPanelWidth] = useState(320);
+  const [aiPanelWidth, setAiPanelWidth] = useState<number | null>(null); // null = automatic, until dragged
+  const aiPanelRef = useRef<HTMLDivElement>(null);
   const aiResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const { emit, on, onConnect, status: wsStatus } = useWebSocket('/api/ws');
   const shared = useSharedFiles();
@@ -242,7 +243,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
   const handleAiPanelResizeStart = (e: React.MouseEvent) => {
     e.preventDefault();
-    aiResizeRef.current = { startX: e.clientX, startWidth: aiPanelWidth };
+    aiResizeRef.current = { startX: e.clientX, startWidth: aiPanelRef.current?.offsetWidth ?? 320 };
     const onMove = (e: MouseEvent) => {
       if (!aiResizeRef.current) return;
       const delta = aiResizeRef.current.startX - e.clientX;
@@ -563,7 +564,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
 
                     {/* Code Editor — hidden when code is fullscreened */}
                     <Panel id="code-panel" defaultSize={fullscreenPanel === 'code' ? 100 : 50} minSize={25}>
-                      <div className="h-full flex flex-col bg-card rounded-xl overflow-hidden shadow-sm">
+                      <div className="@container h-full flex flex-col bg-card rounded-xl overflow-hidden shadow-sm">
                         <div className={PANEL_HEADER}>
                           <div className="flex items-center gap-2 min-w-0">
                             <Code className="w-4 h-4 shrink-0" />
@@ -594,8 +595,10 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                                 <Button variant="ghost" size="sm"
                                   onClick={handleSave}
                                   disabled={!isDirty}
-                                  className={PANEL_HEADER_BTN}>
-                                  <Save className="w-3 h-3" /> {t('workspace.save')}
+                                  className={PANEL_HEADER_BTN}
+                                  title={t('workspace.save')}
+                                  aria-label={t('workspace.save')}>
+                                  <Save className="w-3 h-3" /> <span className="hidden @md:inline">{t('workspace.save')}</span>
                                 </Button>
                                 {isRunning ? (
                                   <Button size="sm" onClick={stopCode}
@@ -654,7 +657,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
                   className="w-2 bg-transparent hover:bg-primary/20 transition-colors cursor-col-resize shrink-0 rounded-full"
                   onMouseDown={handleAiPanelResizeStart}
                 />
-                <div style={{ width: aiPanelWidth }} className="overflow-hidden rounded-xl shadow-sm">
+                <div ref={aiPanelRef} style={{ width: aiPanelWidth ?? 'clamp(240px, 22vw, 320px)' }} className="overflow-hidden rounded-xl shadow-sm">
                   <AiPanel shared={shared} credits={aiCredits ?? 0} mode={aiConfig?.mode} onCreditUsed={() => refetchProfile()} />
                 </div>
               </div>

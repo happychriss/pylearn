@@ -166,7 +166,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
             onFileSelect?.();
           }
         }}
-        className={`flex items-center justify-between ${library ? 'pl-3 pr-1 min-h-8 py-1' : 'px-3 py-2'} rounded-lg cursor-pointer transition-colors group ${
+        className={`flex items-center justify-between ${library ? 'pl-3 pr-1 min-h-8 py-1' : 'px-3 min-h-10 py-1'} rounded-lg cursor-pointer transition-colors group ${
           isActive && !isPrompt
             ? 'bg-primary/10 text-primary font-medium'
             : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
@@ -202,7 +202,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
           <Button
             variant="ghost"
             size="icon"
-            className={`w-6 h-6 hover:bg-destructive/10 hover:text-destructive ${deletingFileId === file.id ? 'opacity-100' : library ? 'hidden group-hover:inline-flex focus-visible:inline-flex' : 'opacity-0 group-hover:opacity-100'} ${isActive ? 'text-primary' : ''}`}
+            className={`w-6 h-6 hover:bg-destructive/10 hover:text-destructive ${deletingFileId === file.id ? 'opacity-100' : 'hidden group-hover:inline-flex focus-visible:inline-flex [@media(hover:none)]:inline-flex'} ${isActive ? 'text-primary' : ''}`}
             disabled={deletingFileId === file.id}
             onClick={(e) => {
               e.stopPropagation();

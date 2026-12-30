@@ -113,6 +113,13 @@
 }
 
 @layer base {
+  /* Small laptop screens: scale the whole interface down a little (rem based), like
+     zooming out in the browser. 87.5% at 1280px wide, 100% from 1680px, phones unchanged. */
+  @media (min-width: 768px) {
+    html {
+      font-size: clamp(87.5%, calc(47.5% + 0.5vw), 100%);
+    }
+  }
   * {
     @apply border-border;
   }

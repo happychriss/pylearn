@@ -62,6 +62,8 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 
 **Network/browser robustness:** Monaco is bundled locally (`src/lib/monaco-setup.ts`, core editor + Python only) instead of loading from cdn.jsdelivr.net, which school networks may block. `use-websocket.ts` reconnects with jitter, immediately on `online`/tab-visible, detects dead sockets by an unanswered ping (safe in throttled background tabs), and never queues `run-code`/`pty-input` while offline (the student gets a "no connection" message instead). `index.html` shows a German/English banner on browsers too old for Tailwind v4 (needs ~Chrome 111, Safari 16.4, Firefox 128).
 
+**Small laptop screens:** the view adapts by itself, so nobody has to zoom out in the browser. (1) `index.css` scales the root font size with the window width (87.5% at 1280px, 100% from 1680px), and with it everything sized in rem. (2) `lib/fit-font.ts` picks the font size of the code editor (14 to 11px) and of the console (13 to 11px) so that the longest line fits its panel. (3) Code lines that are still too long wrap with a deep indent. While a student types, the editor font only shrinks, after a short pause; it grows again when another file is opened or the panel gets wider. Use rem, not px, for new UI sizes.
+
 **Key areas:**
 - `pages/StudentWorkspace.tsx` — main student view (editor + terminal + output panel); accepts optional `isTeacherDemo` prop which shows a "← Dashboard" back button
 - `pages/AdminWorkspaceView.tsx` — teacher view of a student's workspace (read-only / co-edit). Layout mirrors `StudentWorkspace` (Files | Code | Output with collapsible console) so the teacher's "joint workspace" looks identical to what the student sees
@@ -79,15 +81,16 @@ Student and teacher edit **the same document**, not copies of it. Every open fil
 |---|---|
 | `CollabHub`: one document per open file, merges, forwards edits, saves (0.8 s after the last edit, at least every 2.5 s) | `api-server/src/lib/collab-hub.ts` |
 | `DocSession`: one file in one browser, works offline, resends until confirmed | `lib/collab/src/session.ts` |
-| `SharedFile`: binds a session to a Monaco model, keeps the cursor in place, stores a draft while edits are unconfirmed | `pylearn/src/lib/shared-files.ts` |
+| `SharedFile`: binds a session to a Monaco model, keeps the cursor in place, stores a draft in `localStorage` until the edits are in the database | `pylearn/src/lib/shared-files.ts` |
 | Message types (`doc-open`, `doc-state`, `doc-update`, `doc-ack`, `doc-saved`, `doc-error`, ...) | `lib/collab/src/protocol.ts` |
 
 **Rules when changing code here:**
 
-- **The server saves, browsers do not.** Never write `project_files.content` past the hub. Use `collab.write()` (AI suggestion, reset and `PATCH /files/:id` do). Code that has to change the table directly calls `collab.flush(userId)` before and `collab.refresh(userId)` after, like `syncTeacherLibrary()`. After deleting a file call `collab.remove()`.
+- **The server saves, browsers do not.** Never write `project_files.content` past the hub. Use `collab.write()` (reset and `PATCH /files/:id` do). Code that has to change the table directly calls `collab.flush(userId)` before and `collab.refresh(userId)` after, like `syncTeacherLibrary()`. After deleting a file call `collab.remove()`.
 - **Reading:** the hub can be a moment ahead of the database. API answers use `withLiveText()`; the frontend uses `liveText[file.id] ?? file.content`.
 - **One Monaco model per file**, owned by `SharedFile`. Do not pass `value` or `path` to `<Editor>`: replacing the whole text is what lost typing before.
 - **Undo** is the session's own (`undoInActiveFile`), so it takes back only what this person typed. Monaco's undo would undo the other person's edits too.
+- **An edit is safe only once it is in the database.** The server confirms edits before it saves them, and tells each browser in `doc-saved` which of its edits are saved (`n`). Until then the browser keeps a draft. Drafts expire (10 h) before the history does (12 h), because older ones could come back as new text. `forgetDrafts()` on logout deletes them.
 - Monaco's `pasteAs` stays off: it cancels a paste when the text changes meanwhile, for example because the other person types.
 
 **Reconnects and restarts:** on every connect the browser sends which edits it has (`doc-open`), gets the missing ones and sends its own. The document with its history is saved together with the text (table `file_sync_state`, created on first use), so after a deploy or a crash the same document goes on. The history is dropped after 12 hours. If a browser returns even later, texts are merged with `merge3()` instead.
@@ -187,7 +190,7 @@ The current file is sent inside the last user message (not as an extra system me
 2. Server runs `applyChanges()`: each `old_text` must match **exactly once** in the current file — missing or ambiguous = error shown in chat, no apply button
 3. Resulting full `newContent` sent to client as a `suggestion` SSE event
 4. `DiffView` computes LCS diff (old file vs new file), collapses unchanged runs to `··· N lines ···`
-5. Student accepts → `newContent` written to DB
+5. Student accepts → `AiPanel` merges the change into the file the question was about (`merge3()`, so typing since then stays) and applies it like own typing: everyone sees it, and Undo takes it back
 
 **Fallback chain** (in order of safety):
 1. `---SUGGESTION---` with `changes` array → validated (preferred)
