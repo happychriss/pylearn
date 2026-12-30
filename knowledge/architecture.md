@@ -60,6 +60,8 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 
 **Network/browser robustness:** Monaco is bundled locally (`src/lib/monaco-setup.ts`, core editor + Python only) instead of loading from cdn.jsdelivr.net, which school networks may block. `use-websocket.ts` reconnects with jitter, immediately on `online`/tab-visible, detects dead sockets by an unanswered ping (safe in throttled background tabs), and never queues `run-code`/`pty-input` while offline (the student gets a "no connection" message instead). `index.html` shows a German/English banner on browsers too old for Tailwind v4 (needs ~Chrome 111, Safari 16.4, Firefox 128).
 
+**Small laptop screens:** the view adapts by itself, so nobody has to zoom out in the browser. (1) `index.css` scales the root font size with the window width (87.5% at 1280px, 100% from 1680px), and with it everything sized in rem. (2) `lib/fit-font.ts` picks the font size of the code editor (14 to 11px) and of the console (13 to 11px) so that the longest line fits its panel. (3) Code lines that are still too long wrap with a deep indent. While a student types, the editor font only shrinks, after a short pause; it grows again when another file is opened or the panel gets wider. Use rem, not px, for new UI sizes.
+
 **Key areas:**
 - `pages/StudentWorkspace.tsx` — main student view (editor + terminal + output panel); accepts optional `isTeacherDemo` prop which shows a "← Dashboard" back button
 - `pages/AdminWorkspaceView.tsx` — teacher view of a student's workspace (read-only / co-edit). Layout mirrors `StudentWorkspace` (Files | Code | Output with collapsible console) so the teacher's "joint workspace" looks identical to what the student sees
