@@ -389,6 +389,7 @@ function copyUserUploads(userId: string, tmpDir: string, uid: number | null) {
     if (fs.existsSync(uploadDir)) {
       const files = fs.readdirSync(uploadDir);
       for (const file of files) {
+        if (file.startsWith(".")) continue; // half-written upload
         const src = path.join(uploadDir, file);
         if (!fs.statSync(src).isFile()) continue;
         const dest = path.join(tmpDir, file);

@@ -9,12 +9,8 @@ import { toast } from '@/hooks/use-toast';
 import { shadowedModuleName } from '@/lib/module-names';
 import { getSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
+import { imageCodeName, imagesChanged, MAX_UPLOAD_MB, type UploadedImage } from '@/lib/image-names';
 import { matchesFileSearch, SHOW_PREFIX, teacherFileSections } from '@/lib/teacher-files';
-
-interface UploadedImage {
-  filename: string;
-  size: number;
-}
 
 interface SidebarProps {
   onFileSelect?: () => void;
@@ -24,6 +20,8 @@ interface SidebarProps {
   library?: LibraryFile[];
   onResetFile?: (file: ProjectFile) => Promise<void>;
 }
+
+const UPLOAD_ERRORS = ['too_large', 'too_many_pixels', 'not_an_image', 'unsupported', 'broken', 'too_many', 'busy'];
 
 export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile }: SidebarProps) {
   const { t } = useTranslation();
@@ -75,6 +73,12 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    // Say so at once instead of after minutes of uploading on weak Wi-Fi.
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      toast({ title: t('sidebar.upload_fail'), description: t('sidebar.upload_error_too_large'), variant: 'destructive' });
+      e.target.value = '';
+      return;
+    }
     setUploading(true);
     try {
       const formData = new FormData();
@@ -84,13 +88,17 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
         body: formData,
         credentials: 'include',
         headers: { 'X-Session-Type': getSessionType() },
+        signal: AbortSignal.timeout(3 * 60_000),
       });
       if (res.ok) {
-        toast({ title: t('sidebar.upload_success'), description: t('sidebar.upload_success_desc', { filename: file.name }) });
+        const saved: UploadedImage = await res.json();
+        toast({ title: t('sidebar.upload_success'), description: t('sidebar.upload_success_desc', { name: imageCodeName(saved.filename) }) });
         fetchImages();
+        imagesChanged();
       } else {
-        const err = await res.json();
-        toast({ title: t('sidebar.upload_fail'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
+        const err = await res.json().catch(() => ({}));
+        const known = UPLOAD_ERRORS.includes(err.code) ? err.code : 'failed';
+        toast({ title: t('sidebar.upload_fail'), description: t(`sidebar.upload_error_${known}`), variant: 'destructive' });
       }
     } catch {
       toast({ title: t('sidebar.upload_fail'), description: t('sidebar.network_error'), variant: 'destructive' });
@@ -110,6 +118,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
       });
       if (res.ok) {
         setImages(prev => prev.filter(img => img.filename !== filename));
+        imagesChanged();
         toast({ title: t('sidebar.deleted'), description: t('sidebar.deleted_desc', { filename }) });
       }
     } catch {}
@@ -394,9 +403,9 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
       {aiMode !== 'chat' && <div className="border-t border-border shrink-0">
         <div className="p-4 flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-sidebar-foreground/70">{t('sidebar.images')}</h2>
-          <input ref={imageInputRef} type="file" accept=".jpg,.jpeg,.png,.gif,.webp" className="hidden" onChange={handleUploadImage} />
+          <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleUploadImage} />
           <Button variant="ghost" size="icon" className="w-6 h-6 hover:bg-sidebar-accent" onClick={() => imageInputRef.current?.click()} disabled={uploading} title={t('ui.upload_image')}>
-            <Upload className="w-4 h-4" />
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           </Button>
         </div>
         {images.length > 0 && (
@@ -405,7 +414,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onReset
               <div key={img.filename} className="flex items-center justify-between px-3 py-2 rounded-lg text-sidebar-foreground hover:bg-sidebar-accent group">
                 <div className="flex items-center gap-2 overflow-hidden">
                   <Image className="w-4 h-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm">{img.filename}</span>
+                  <span className="truncate text-sm" title={img.filename}>{imageCodeName(img.filename)}</span>
                 </div>
                 <Button
                   variant="ghost"

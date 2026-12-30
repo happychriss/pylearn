@@ -83,6 +83,12 @@ def display(data, mime="text/html"):
 def display_image(filepath):
     """Read an image file and display it as base64 PNG."""
     import base64
+    import os
+    if not os.path.exists(filepath):
+        # Uploaded pictures are stored as .webp, whatever the original was called.
+        uploaded = os.path.splitext(filepath)[0] + ".webp"
+        if os.path.exists(uploaded):
+            filepath = uploaded
     with open(filepath, "rb") as f:
         encoded = base64.b64encode(f.read()).decode("ascii")
     # Detect mime from extension
