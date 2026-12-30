@@ -10,7 +10,7 @@ const IS_SECURE = process.env.NODE_ENV === "production" && !IS_LOCAL_AUTH;
 const TEACHER_DEMO_NAME = "Lehrkraft";
 import * as fs from "fs";
 import * as path from "path";
-import * as os from "os";
+import { UPLOAD_BASE } from "../lib/adventureStorage";
 import { withLiveText } from "../lib/collab";
 import { db, usersTable, aiConfigTable, helpRequestsTable, filesTable, studentAccountsTable, sessionsTable, cheatSheetsTable } from "@workspace/db";
 import {
@@ -286,14 +286,10 @@ router.delete("/admin/students/:id", async (req, res): Promise<void> => {
     await tx.delete(usersTable).where(eq(usersTable.id, studentId));
   });
 
-  const uploadsDir = path.join(os.tmpdir(), `pylearn_uploads_${studentId}`);
-  try {
-    if (fs.existsSync(uploadsDir)) {
-      fs.rmSync(uploadsDir, { recursive: true, force: true });
-    }
-  } catch {
-    // Best-effort disk cleanup
-  }
+  // The account's id came from the database above, so it is safe as a folder name.
+  await fs.promises.rm(path.join(UPLOAD_BASE, studentId), { recursive: true, force: true }).catch((err) => {
+    console.error("[admin] could not delete a student's pictures:", err);
+  });
 
   res.json({ success: true });
 });

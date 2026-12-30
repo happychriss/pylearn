@@ -4,6 +4,7 @@ import Plotly from 'plotly.js-basic-dist-min';
 import { useAuth } from '@workspace/auth-web';
 import { Image, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { findImage, imageUrl, IMAGES_CHANGED, type UploadedImage } from '@/lib/image-names';
 import { getSessionType } from '@/lib/session-type';
 import type { DisplayMessage, AdventureState, SpriteState } from '@/hooks/use-display-events';
 
@@ -268,11 +269,6 @@ const BUILT_IN_BACKGROUNDS: Record<string, string> = {
   dungeon: 'linear-gradient(180deg, #0a0a0a 0%, #1a1a1a 40%, #2a1a0a 70%, #0a0a0a 100%)',
 };
 
-interface UploadedImage {
-  filename: string;
-  size: number;
-}
-
 interface SceneRendererProps {
   adventureState: AdventureState;
   overrideUserId?: string;
@@ -337,12 +333,7 @@ function SpriteElement({ name, pos, sx, effectiveUserId, images }: SpriteElement
     }
   }, [pos.x, pos.y, pos.fromX, pos.fromY, pos.duration]);
 
-  const nameLower = name.toLowerCase();
-  const uploadedSprite = images.find((img) => {
-    const filenameLower = img.filename.toLowerCase();
-    const nameWithoutExt = filenameLower.replace(/\.[^.]+$/, '');
-    return nameWithoutExt === nameLower || filenameLower === nameLower;
-  });
+  const uploadedSprite = findImage(images, name);
 
   // Use percentage-based positioning so container resizes don't affect the active CSS transition.
   // Pixel-based positions change when containerSize updates (ResizeObserver), which would
@@ -357,7 +348,7 @@ function SpriteElement({ name, pos, sx, effectiveUserId, images }: SpriteElement
     >
       {uploadedSprite ? (
         <img
-          src={`/api/adventure/uploads/${effectiveUserId}/${uploadedSprite.filename}`}
+          src={imageUrl(effectiveUserId, uploadedSprite)}
           alt={name}
           className="object-contain drop-shadow-lg"
           style={{ maxWidth: sx(pos.size ?? DEFAULT_SPRITE_SIZE), maxHeight: sx(pos.size ?? DEFAULT_SPRITE_SIZE) }}
@@ -408,24 +399,23 @@ function SceneRenderer({ adventureState, overrideUserId, onInput }: SceneRendere
     } catch {}
   };
 
+  // Again on every run and after every upload, so a new picture shows without a reload.
   useEffect(() => {
     fetchImages();
-  }, [adventureState.background]);
+    window.addEventListener(IMAGES_CHANGED, fetchImages);
+    return () => window.removeEventListener(IMAGES_CHANGED, fetchImages);
+  }, [adventureState.background, adventureState.generation, overrideUserId]);
 
   const getBackgroundStyle = (): React.CSSProperties => {
     const bg = adventureState.background;
     if (!bg) return { background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)' };
 
     const bgLower = bg.toLowerCase();
-    const uploadedMatch = images.find((img) => {
-      const nameLower = img.filename.toLowerCase();
-      const nameWithoutExt = nameLower.replace(/\.[^.]+$/, '');
-      return nameWithoutExt === bgLower || nameLower === bgLower;
-    });
+    const uploadedMatch = findImage(images, bg);
 
     if (uploadedMatch) {
       return {
-        backgroundImage: `url(/api/adventure/uploads/${effectiveUserId}/${uploadedMatch.filename})`,
+        backgroundImage: `url("${imageUrl(effectiveUserId, uploadedMatch)}")`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       };
