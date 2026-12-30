@@ -2,6 +2,7 @@ import { Router, type IRouter, type Response } from "express";
 import { shadowedModuleName } from "../lib/safety";
 import { eq, and } from "drizzle-orm";
 import { db, filesTable, usersTable } from "@workspace/db";
+import { collab, withLiveText } from "../lib/collab";
 import {
   ListFilesQueryParams,
   ListFilesResponse,
@@ -40,7 +41,7 @@ router.get("/files", async (req, res): Promise<void> => {
     .where(eq(filesTable.userId, targetUserId))
     .orderBy(filesTable.filename, filesTable.id);
 
-  res.json(ListFilesResponse.parse(files));
+  res.json(ListFilesResponse.parse(withLiveText(files)));
 });
 
 
@@ -109,7 +110,7 @@ router.get("/files/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  res.json(GetFileResponse.parse(file));
+  res.json(GetFileResponse.parse(withLiveText([file])[0]));
 });
 
 router.patch("/files/:id", async (req, res): Promise<void> => {
@@ -142,20 +143,21 @@ router.patch("/files/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const updateData: Record<string, string> = {};
-  if (body.data.content !== undefined) updateData.content = body.data.content;
   if (body.data.filename !== undefined && body.data.filename !== existing.filename) {
     if (rejectShadowingName(body.data.filename, res)) return;
   }
-  if (body.data.filename !== undefined) updateData.filename = body.data.filename;
 
-  const [updated] = await db
-    .update(filesTable)
-    .set(updateData)
-    .where(eq(filesTable.id, params.data.id))
-    .returning();
+  if (body.data.filename !== undefined) {
+    await db.update(filesTable).set({ filename: body.data.filename }).where(eq(filesTable.id, params.data.id));
+  }
+  if (body.data.content !== undefined) await collab.write(params.data.id, body.data.content);
 
-  res.json(UpdateFileResponse.parse(updated));
+  const [updated] = await db.select().from(filesTable).where(eq(filesTable.id, params.data.id));
+  if (!updated) {
+    res.status(404).json({ error: "File not found" });
+    return;
+  }
+  res.json(UpdateFileResponse.parse(withLiveText([updated])[0]));
 });
 
 router.delete("/files/:id", async (req, res): Promise<void> => {
@@ -185,6 +187,7 @@ router.delete("/files/:id", async (req, res): Promise<void> => {
   }
 
   await db.delete(filesTable).where(eq(filesTable.id, params.data.id));
+  collab.remove(params.data.id);
   res.sendStatus(204);
 });
 

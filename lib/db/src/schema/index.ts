@@ -6,3 +6,4 @@ export * from "./programs";
 export * from "./promptTemplates";
 export * from "./cheatSheets";
 export * from "./teacherLibraryCopies";
+export * from "./fileSyncState";

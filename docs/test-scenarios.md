@@ -11,6 +11,7 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 | Production image + sandbox | The real Docker image running as root, so every run gets its own unprivileged user | `docker build -t pylearn-test .` then `docker run --network host --memory 1g --cpus 0.5 -e PORT=8090 -e LOCAL_AUTH=true -e DATABASE_URL=… pylearn-test` (needs a Postgres role reachable over TCP) |
 | Old laptop | Chrome with 6× CPU slowdown, 1.5 Mbit/s, 300 ms latency | `BASE=http://localhost:8090 node artifacts/api-server/e2e/old-laptop.cjs` |
 | Deploy during a lesson | The server restarts while a program runs | `CONTAINER=pylearn-test node artifacts/api-server/e2e/server-restart.cjs` |
+| Co-editing | Teacher and student edit the same programs in real browsers, too fast on purpose, each on its own slow network that can be cut. The script starts, restarts and kills its own server | Build pylearn and api-server, then `DATABASE_URL=… node artifacts/api-server/e2e/co-edit.cjs [scenario]` (about 1 minute, local test database only) |
 | AI tutor | Students ask the real AI questions in all three AI modes | `pnpm --filter @workspace/api-server ai-eval -- --repeat 3` (uses the teacher prompts in the local DB and the API key in `.env.local`; a few cents per run). `--baseline` = the prompt before the fix, `--model <id>` = try another OpenAI model, `--only <id or app>` |
 
 ## Scenarios and expected behaviour
@@ -29,6 +30,7 @@ PyLearn is used by a whole class at the same time, often on old laptops and weak
 12. **Example programs.** All programs in `program_templates` run with exit code 0 and render (turtle, charts, HTML, adventure).
 13. **The AI knows PyLearn, per app.** For turtle, adventure, charts, HTML, images and the terminal, a student question gets the right PyLearn commands and no wrong tips (`artifacts/api-server/ai-eval/scenarios.ts`, group `app`).
 14. **The AI answers at the right level.** The same kind of request in each mode: chat explains and writes no program, suggestion gives a hint or a short snippet but never the whole solution, agent proposes a change and explains it (group `level`).
+15. **Editing together.** Teacher and student type at the same time, in the same line, while switching files quickly, during Wi-Fi drops, reloads, a server restart and a crash. Both screens and the database end up with the same text, and no letter is lost or doubled (`e2e/co-edit.cjs`, 23 scenarios). An accepted AI suggestion goes into the file the question was about, and Undo takes it back. Nothing stays in the browser after logout. In the chaos class every student and the teacher type into shared programs too.
 
 How the AI scenarios are checked: rules without AI (required commands are named; code only uses PyLearn commands that exist in `pylearn.py` and no missing packages; code-length limit per level; in agent mode the proposed program runs with the real library and shows the expected output) plus an AI judge (`gpt-5.4`) that gets the PyLearn reference and the level rules and reports wrong facts, wrong tips and level breaks.
 
@@ -45,6 +47,15 @@ How the AI scenarios are checked: rules without AI (required commands are named;
 | Old laptop (scenarios 3–8, 11) | Production image, throttled Chrome | All pass. **First load took 38 s with an uncompressed 6 MB bundle.** Gzip was added in #5, and it now takes **13 s** (1.7 MB transferred) |
 | Server restart mid-program | Production image | Pass. The Run button is back immediately and Run works again after about 4 s |
 | Example programs (10) | Python with the new library | All exit 0, no stderr, all display events valid |
+
+### Editing together (2026-12-30, Linux container with 4 cores)
+
+| Run | Before (whole file sent on every change) | Shared documents |
+|---|---|---|
+| Co-editing in browsers, 60 ms latency each way | 0 of the 15 scenarios that existed then | 23/23 |
+| Random typing with drops, reloads, restarts and crashes | not available | 2 x 1500 rounds without a lost or doubled letter |
+| Chaos class, normal mode, 1 min | not available | All pass. 20 shared programs complete, teacher's typing arrives in 11 ms (p95) |
+| Chaos class with attackers, 1 min, sandbox | not available | All pass. 20 shared programs complete, teacher's typing arrives in 16 ms (p95) |
 
 ### AI tutor (2026-12-19, 18 scenarios × 3 runs, production teacher prompts)
 

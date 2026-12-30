@@ -34,7 +34,8 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 // Messages queued while offline. Run/input are never queued (see emit): replaying a
 // Run clicked 2 minutes ago, or keystrokes, on reconnect would surprise the student.
 const MAX_QUEUED_MESSAGES = 50;
-const NEVER_QUEUE = new Set(['run-code', 'pty-input']);
+// Shared files do their own catching up after a reconnect (lib/collab).
+const NEVER_QUEUE = new Set(['run-code', 'pty-input', 'active-file', 'admin-join-workspace', 'doc-open', 'doc-update', 'doc-save', 'doc-close']);
 
 const connections = new Map<string, Connection>();
 

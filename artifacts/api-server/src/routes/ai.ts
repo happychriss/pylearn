@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { jsonrepair } from "jsonrepair";
 import { eq, and, gt, sql } from "drizzle-orm";
 import { db, filesTable, aiConfigTable, usersTable, studentAccountsTable } from "@workspace/db";
+import { collab } from "../lib/collab";
 import { AiChatBody, AcceptSuggestionBody, AcceptSuggestionResponse } from "@workspace/api-zod";
 import { buildSystemPrompt, buildConversation } from "../lib/ai-prompt";
 import { resolveApiKey, streamFromProvider } from "../lib/ai-provider";
@@ -272,11 +273,12 @@ router.post("/ai/suggestion/accept", async (req, res): Promise<void> => {
     return;
   }
 
-  const [updated] = await db
-    .update(filesTable)
-    .set({ content: parsed.data.newContent })
-    .where(eq(filesTable.id, parsed.data.fileId))
-    .returning();
+  await collab.write(parsed.data.fileId, parsed.data.newContent);
+  const [updated] = await db.select().from(filesTable).where(eq(filesTable.id, parsed.data.fileId));
+  if (!updated) {
+    res.status(404).json({ error: "File not found" });
+    return;
+  }
 
   res.json(AcceptSuggestionResponse.parse(updated));
 });

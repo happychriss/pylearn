@@ -249,6 +249,7 @@ const translations = {
       source_code: 'Source Code',
       output: 'Output',
       read_only: 'READ ONLY',
+      student_here: 'The student has this file open',
       terminal_label: 'Student Terminal (read-only)',
     },
     ai_panel: {
@@ -355,6 +356,8 @@ const translations = {
     ui: {
       saved: 'Saved',
       save_failed: 'Save failed',
+      file_too_big: 'This file is too big',
+      file_too_big_desc: 'Your last change was taken back.',
       error: 'Error',
       unknown_error: 'Unknown error',
       deleted: 'Deleted',
@@ -429,7 +432,6 @@ const translations = {
       no_changes: 'No changes detected',
       reject: 'Reject',
       accept: 'Accept Change',
-      applying: 'Applying...',
       chat_error: 'Sorry, I encountered an error.',
       sheet_missing: 'Cheat sheet not found.',
       demo_setup: 'Preparing the teacher workspace\u2026',
@@ -695,6 +697,7 @@ const translations = {
       source_code: 'Code',
       output: 'Ausgabe',
       read_only: 'NUR LESEN',
+      student_here: 'Das Kind hat diese Datei offen',
       terminal_label: 'Sch\u00fcler-Terminal (nur lesen)',
     },
     ai_panel: {
@@ -802,6 +805,8 @@ const translations = {
     ui: {
       saved: 'Gespeichert',
       save_failed: 'Speichern fehlgeschlagen',
+      file_too_big: 'Diese Datei ist zu groß',
+      file_too_big_desc: 'Deine letzte Änderung wurde zurückgenommen.',
       error: 'Fehler',
       unknown_error: 'Unbekannter Fehler',
       deleted: 'Gel\u00f6scht',
@@ -876,7 +881,6 @@ const translations = {
       no_changes: 'Keine \u00c4nderungen gefunden',
       reject: 'Ablehnen',
       accept: '\u00dcbernehmen',
-      applying: 'Wird \u00fcbernommen\u2026',
       chat_error: 'Da ist leider etwas schiefgegangen. Versuch es noch einmal.',
       sheet_missing: 'Spickzettel nicht gefunden.',
       demo_setup: 'Lehrer-Workspace wird vorbereitet\u2026',

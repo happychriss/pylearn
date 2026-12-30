@@ -12,7 +12,7 @@ import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Users, FileCode, MessageSquare, Code, Monitor, ChevronDown, ChevronUp, Terminal as TerminalIcon } from 'lucide-react';
 import { useWebSocket } from '@/hooks/use-websocket';
-import { useThrottledCallback } from '@/hooks/use-throttled-callback';
+import { useSharedFiles } from '@/hooks/use-shared-files';
 import { useDisplayEvents } from '@/hooks/use-display-events';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -37,30 +37,25 @@ export default function AdminWorkspaceView() {
   const { data: files } = useListFiles({ userId: studentId }, { query: { queryKey: getListFilesQueryKey({ userId: studentId }), enabled: !!studentId, refetchInterval: 2000 } });
 
   const {
-    setOpenFiles, activeFileId, setActiveFile, unsavedChanges, updateUnsavedContent,
-    isAiChatOpen, toggleAiChat, clearAllUnsaved
+    setOpenFiles, activeFileId, setActiveFile, unsaved,
+    isAiChatOpen, toggleAiChat,
   } = useWorkspaceStore();
   const [coEdit, setCoEdit] = useState(false);
   // Console starts hidden in visual mode so the output renders clean — same as the student view.
   const [showConsole, setShowConsole] = useState(false);
-  const { emit, on } = useWebSocket('/api/ws');
+  // The file the student has in front of them. The view follows it until the teacher picks another one.
+  const [studentFileId, setStudentFileId] = useState<number | null>(null);
+  const [following, setFollowing] = useState(true);
+  const { emit, on, onConnect } = useWebSocket('/api/ws');
+  const shared = useSharedFiles();
   const {
     displayMessages, adventureState, hasDisplayContent, hasAdventureContent,
-    setActiveTab: setDisplayActiveTab,
+    setActiveTab: setDisplayActiveTab, resetState: resetDisplay,
   } = useDisplayEvents(studentId);
   const terminalRef = useRef<XTerm | null>(null);
 
   // Output is always visible side-by-side (no tab) — suppress the "new event" badge permanently.
   useEffect(() => { setDisplayActiveTab('output'); }, [setDisplayActiveTab]);
-
-  // On leaving the monitor view, drop the student's mirrored content so it doesn't
-  // persist in the teacher's localStorage / bleed into the next view.
-  useEffect(() => () => clearAllUnsaved(), [clearAllUnsaved]);
-
-  // Throttled co-edit broadcast to the student (avoid full-file send per keystroke).
-  const emitCoEdit = useThrottledCallback((content: string, filename: string | undefined, fileId: number) => {
-    emit('co-edit-delta', { room: studentId, content, filename, fileId });
-  }, 120);
 
   useEffect(() => {
     if (files) setOpenFiles(files);
@@ -68,20 +63,40 @@ export default function AdminWorkspaceView() {
 
   useEffect(() => {
     if (studentId) {
-      emit('admin-join-workspace', { studentId });
+      const join = () => { emit('admin-join-workspace', { studentId }); };
+      join();
+      const cleanup = onConnect(join);
       return () => {
+        cleanup();
         emit('admin-leave-workspace', { studentId });
       };
     }
     return undefined;
-  }, [studentId, emit]);
+  }, [studentId, emit, onConnect]);
+
+  // Another student's file must not stay open; the first one shows until the student's own is known.
+  useEffect(() => {
+    setStudentFileId(null);
+    setFollowing(true);
+    setActiveFile(null);
+  }, [studentId, setActiveFile]);
+
+  // While editing together the view stays where the teacher types.
+  const programs = files?.filter(f => !f.filename.endsWith('.prompt'));
+  const followId = programs?.find(f => f.id === studentFileId)?.id ?? (activeFileId === null ? programs?.[0]?.id : undefined);
+  useEffect(() => {
+    if (followId !== undefined && following && (!coEdit || activeFileId === null)) setActiveFile(followId);
+  }, [followId, following, coEdit, activeFileId, setActiveFile]);
 
   useEffect(() => {
-    const off1 = on('file-changed', (msg: Record<string, unknown>) => {
-      const targetFileId = msg.fileId as number | undefined;
-      if (targetFileId) {
-        updateUnsavedContent(targetFileId, msg.content as string);
-      }
+    const off1 = on('student-file', (msg: Record<string, unknown>) => {
+      if (msg.userId === studentId) setStudentFileId(msg.fileId as number);
+    });
+
+    const off4 = on('run-started', (msg: Record<string, unknown>) => {
+      if (msg.userId !== studentId) return;
+      terminalRef.current?.clear();
+      resetDisplay();
     });
 
     const off2 = on('pty-output', (msg: Record<string, unknown>) => {
@@ -100,16 +115,8 @@ export default function AdminWorkspaceView() {
       }
     });
 
-    return () => { off1(); off2(); off3(); };
-  }, [on, studentId, updateUnsavedContent]);
-
-  const handleEditorChange = (content: string) => {
-    if (coEdit && activeFileId) {
-      updateUnsavedContent(activeFileId, content);
-      const filename = files?.find(f => f.id === activeFileId)?.filename;
-      emitCoEdit(content, filename, activeFileId);
-    }
-  };
+    return () => { off1(); off2(); off3(); off4(); };
+  }, [on, studentId, resetDisplay]);
 
   const activeFile = files?.find(f => f.id === activeFileId);
 
@@ -227,13 +234,16 @@ export default function AdminWorkspaceView() {
                   {files?.map(file => (
                     <div
                       key={file.id}
-                      onClick={() => setActiveFile(file.id)}
+                      onClick={() => { setActiveFile(file.id); setFollowing(file.id === studentFileId); }}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer text-sm ${
                         activeFileId === file.id ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-sidebar-accent'
                       }`}
                     >
                       <FileCode className="w-4 h-4 shrink-0 opacity-70" />
                       <span className="truncate" title={file.filename}>{file.filename}</span>
+                      {file.id === studentFileId && (
+                        <span className="ml-auto shrink-0 w-2 h-2 rounded-full bg-accent" title={t('admin_workspace.student_here')} />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -254,7 +264,10 @@ export default function AdminWorkspaceView() {
                         <Code className="w-4 h-4 shrink-0" />
                         <span className="text-sm font-medium">{t('admin_workspace.source_code')}</span>
                         {activeFile && (
-                          <span className="text-primary-foreground/60 text-xs truncate">{activeFile.filename}</span>
+                          <span className="text-primary-foreground/60 text-xs truncate">
+                            {activeFile.filename}
+                            {unsaved[activeFile.id] ? <span className="ml-1">•</span> : <span className="ml-1 text-green-300">✓</span>}
+                          </span>
                         )}
                       </div>
                       {!coEdit && (
@@ -264,7 +277,7 @@ export default function AdminWorkspaceView() {
                       )}
                     </div>
                     <div className="flex-1 overflow-hidden">
-                      <EditorPanel readOnly={!coEdit} onContentChange={coEdit ? handleEditorChange : undefined} />
+                      <EditorPanel shared={shared} readOnly={!coEdit} />
                     </div>
                   </div>
                 </Panel>
@@ -285,7 +298,7 @@ export default function AdminWorkspaceView() {
         {isAiChatOpen && (
           <div className="flex shrink-0">
             <div className="w-[25%] min-w-[250px] max-w-[400px] overflow-hidden rounded-xl shadow-sm">
-              <AiPanel />
+              <AiPanel shared={shared} />
             </div>
           </div>
         )}
