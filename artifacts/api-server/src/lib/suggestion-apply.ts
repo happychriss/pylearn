@@ -28,8 +28,32 @@ function countOccurrences(haystack: string, needle: string): number {
   }
 }
 
+/** Collapse whitespace runs and case per line, remembering where each character came from. */
+function normaliseWithMap(s: string): { text: string; from: number[] } {
+  let text = "";
+  const from: number[] = [];
+  let lineStart = 0;
+  for (const line of s.split("\n")) {
+    if (lineStart > 0) { text += "\n"; from.push(lineStart - 1); }
+    const start = line.length - line.trimStart().length;
+    const end = line.trimEnd().length;
+    for (let i = start; i < end; i++) {
+      const isSpace = /\s/.test(line[i]);
+      if (isSpace && /\s/.test(line[i - 1])) continue;
+      const c = isSpace ? " " : line[i].toLowerCase();
+      text += c;
+      for (let k = 0; k < c.length; k++) from.push(lineStart + i);
+    }
+    lineStart += line.length + 1;
+  }
+  return { text, from };
+}
+
 /** Try to locate oldText in content using progressively looser matching. */
 export function findMatch(content: string, oldText: string): MatchResult {
+  // A blank anchor is found everywhere (and would make counting loop forever).
+  if (!oldText.trim()) return { kind: "missing" };
+
   // 1. Exact match
   const exact = content.indexOf(oldText);
   if (exact !== -1) {
@@ -39,45 +63,22 @@ export function findMatch(content: string, oldText: string): MatchResult {
   }
 
   // 2. Normalised match: collapse runs of whitespace on each line, case-insensitive
-  const normalise = (s: string) =>
-    s.split('\n').map(l => l.trim().replace(/\s+/g, ' ').toLowerCase()).join('\n');
+  const norm = normaliseWithMap(content);
+  const normOld = normaliseWithMap(oldText).text.replace(/^\n+|\n+$/g, "");
+  const at = norm.text.indexOf(normOld);
+  if (at === -1) return { kind: "missing" };
+  const count = countOccurrences(norm.text, normOld);
+  if (count > 1) return { kind: "ambiguous", count };
 
-  const normContent = normalise(content);
-  const normOld = normalise(oldText);
-  const normIdx = normContent.indexOf(normOld);
-  if (normIdx === -1) return { kind: "missing" };
-  if (countOccurrences(normContent, normOld) > 1) {
-    return { kind: "ambiguous", count: countOccurrences(normContent, normOld) };
+  let start = norm.from[at];
+  const end = norm.from[at + normOld.length - 1] + 1;
+  // An anchor written with indentation is replaced by text with indentation: take the
+  // file's own indentation out too, or the first line would be indented twice.
+  if (/^[^\S\n]/.test(oldText)) {
+    const lineStart = content.lastIndexOf("\n", start - 1) + 1;
+    if (!content.slice(lineStart, start).trim()) start = lineStart;
   }
-
-  // Map normalised index back to original content
-  // Walk both strings together to find the real start/end positions
-  let ci = 0; // original content index
-  let ni = 0; // normalised content index
-  let realStart = -1;
-  let realEnd = -1;
-
-  while (ci < content.length && ni <= normContent.length) {
-    if (ni === normIdx) realStart = ci;
-    if (ni === normIdx + normOld.length) { realEnd = ci; break; }
-    // Advance one char in both (normalise() maps 1:1 for non-whitespace,
-    // but collapses whitespace runs — advance original past any whitespace run)
-    if (content[ci] === '\n') { ci++; ni++; }
-    else if (/\s/.test(content[ci])) {
-      // skip whitespace run in original; normalised already has single space or nothing
-      while (ci < content.length && /\s/.test(content[ci]) && content[ci] !== '\n') ci++;
-      if (ni < normContent.length && normContent[ni] === ' ') ni++;
-    } else { ci++; ni++; }
-  }
-
-  if (realStart === -1 || realEnd === -1) return { kind: "missing" };
-
-  // Ambiguity check on the real slice
-  const realSlice = content.slice(realStart, realEnd);
-  const sliceCount = countOccurrences(content, realSlice);
-  if (sliceCount > 1) return { kind: "ambiguous", count: sliceCount };
-
-  return { kind: "found", index: realStart, length: realEnd - realStart };
+  return { kind: "found", index: start, length: end - start };
 }
 
 /** Returns true when old and new differ only in leading/trailing whitespace per line
@@ -98,6 +99,10 @@ export function applyChanges(
   let content = fileContent.replace(/\r\n/g, '\n');
 
   for (const change of changes) {
+    // The proposal comes from the AI: any shape is possible.
+    if (typeof change?.old_text !== "string" || typeof change.new_text !== "string" || !change.old_text.trim()) {
+      return { ok: false, error: "A change has no text to look for" };
+    }
     const oldText = change.old_text.replace(/\r\n/g, '\n');
     const newText = change.new_text.replace(/\r\n/g, '\n');
 

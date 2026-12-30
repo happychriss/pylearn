@@ -57,7 +57,9 @@ export function parseDisplayChunk(prevBuffer: string, data: string): ParsedChunk
     output += input.slice(0, startIdx);
 
     const jsonStart = startIdx + DISPLAY_START.length;
-    const endIdx = input.indexOf(DISPLAY_END, jsonStart);
+    // A marker that came in pieces: the part already searched has no end in it.
+    const searchFrom = startIdx === 0 && input.length === prevBuffer.length + data.length ? prevBuffer.length : 0;
+    const endIdx = input.indexOf(DISPLAY_END, Math.max(jsonStart, searchFrom));
     if (endIdx === -1) {
       // Incomplete marker — buffer from the start marker for the next chunk.
       return { output, buffer: input.slice(startIdx), events };
@@ -66,7 +68,10 @@ export function parseDisplayChunk(prevBuffer: string, data: string): ParsedChunk
     const jsonStr = input.slice(jsonStart, endIdx);
     try {
       const msg = JSON.parse(jsonStr) as DisplayMessage;
-      if (msg.mime && msg.data !== undefined) events.push(msg);
+      // Printed by student code, so any shape is possible: display("Points:", 10) sends mime 10.
+      if (msg && msg.data !== undefined && msg.data !== null && msg.mime) {
+        events.push(typeof msg.mime === "string" ? msg : { ...msg, mime: "text/plain" });
+      }
     } catch (err) {
       console.error("[display-protocol] Malformed display marker JSON:", err);
     }

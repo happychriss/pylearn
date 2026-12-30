@@ -48,7 +48,6 @@ import type {
   ProjectFile,
   PromptTemplate,
   RejectSuggestion200,
-  SetRoleBody,
   SetStudentCreditsBody,
   SetStudentCreditsResponse,
   StudentAccountInfo,
@@ -747,92 +746,6 @@ export function useGetMyProfile<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
-
-/**
- * @summary Set own role (first user becomes admin)
- */
-export const getSetMyRoleUrl = () => {
-  return `/api/users/me/role`;
-};
-
-export const setMyRole = async (
-  setRoleBody: SetRoleBody,
-  options?: RequestInit,
-): Promise<UserProfile> => {
-  return customFetch<UserProfile>(getSetMyRoleUrl(), {
-    ...options,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(setRoleBody),
-  });
-};
-
-export const getSetMyRoleMutationOptions = <
-  TError = ErrorType<unknown>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof setMyRole>>,
-    TError,
-    { data: BodyType<SetRoleBody> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof setMyRole>>,
-  TError,
-  { data: BodyType<SetRoleBody> },
-  TContext
-> => {
-  const mutationKey = ["setMyRole"];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof setMyRole>>,
-    { data: BodyType<SetRoleBody> }
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return setMyRole(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type SetMyRoleMutationResult = NonNullable<
-  Awaited<ReturnType<typeof setMyRole>>
->;
-export type SetMyRoleMutationBody = BodyType<SetRoleBody>;
-export type SetMyRoleMutationError = ErrorType<unknown>;
-
-/**
- * @summary Set own role (first user becomes admin)
- */
-export const useSetMyRole = <
-  TError = ErrorType<unknown>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof setMyRole>>,
-    TError,
-    { data: BodyType<SetRoleBody> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationResult<
-  Awaited<ReturnType<typeof setMyRole>>,
-  TError,
-  { data: BodyType<SetRoleBody> },
-  TContext
-> => {
-  return useMutation(getSetMyRoleMutationOptions(options));
-};
 
 /**
  * @summary List files for a student

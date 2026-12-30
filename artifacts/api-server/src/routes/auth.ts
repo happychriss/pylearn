@@ -99,6 +99,18 @@ async function ensureDefaultProgram(adminId: string) {
   );
 }
 
+/**
+ * Google login is for the teacher only; students log in with name and PIN. Without this check
+ * anyone with a Google account could sign in and run programs on the server.
+ * PYLEARN_TEACHER_EMAILS (comma separated) lets further people in.
+ */
+async function mayLoginWithGoogle(claims: Record<string, unknown>): Promise<boolean> {
+  const admins = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.role, "admin"));
+  if (admins.length === 0 || admins.some((a) => a.id === claims.sub)) return true;
+  const allowed = (process.env.PYLEARN_TEACHER_EMAILS ?? "").toLowerCase().split(",").map((e) => e.trim()).filter(Boolean);
+  return claims.email_verified === true && typeof claims.email === "string" && allowed.includes(claims.email.toLowerCase());
+}
+
 async function upsertUser(claims: Record<string, unknown>) {
   const userData = {
     id: claims.sub as string,
@@ -251,7 +263,8 @@ router.get("/callback", async (req: Request, res: Response) => {
       expectedState,
       idTokenExpected: true,
     });
-  } catch {
+  } catch (err) {
+    console.error("[auth] Google login failed:", err);
     res.redirect("/api/login");
     return;
   }
@@ -266,6 +279,12 @@ router.get("/callback", async (req: Request, res: Response) => {
   const claims = tokens.claims();
   if (!claims) {
     res.redirect("/api/login");
+    return;
+  }
+
+  if (!(await mayLoginWithGoogle(claims as unknown as Record<string, unknown>))) {
+    console.warn("[auth] Google login refused: not a teacher account");
+    res.status(403).type("text").send("Dieses Google-Konto ist nicht als Lehrkraft freigeschaltet. Schülerinnen und Schüler melden sich auf der Startseite mit Name und Geheimcode an.");
     return;
   }
 
@@ -312,7 +331,9 @@ router.get("/logout", async (req: Request, res: Response) => {
 
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
 const MAX_LOGIN_ATTEMPTS = 5;
-const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+// Short on purpose: a whole class shares one address, so this also hits a child whose
+// classmate typed wrong PINs under their name.
+const LOGIN_WINDOW_MS = 2 * 60 * 1000;
 
 function checkRateLimit(key: string): boolean {
   const now = Date.now();
@@ -335,6 +356,12 @@ function checkRateLimit(key: string): boolean {
   return true;
 }
 
+/** On Fly every request comes from Fly's proxy, which puts the real address into this header. */
+function clientAddress(req: Request): string {
+  const fromFly = process.env.FLY_APP_NAME ? req.headers["fly-client-ip"] : undefined;
+  return (typeof fromFly === "string" && fromFly) || req.ip || req.socket.remoteAddress || "unknown";
+}
+
 router.post("/auth/student-login", async (req: Request, res: Response) => {
   const parsed = StudentLoginBody.safeParse(req.body);
   if (!parsed.success) {
@@ -346,14 +373,20 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
   const { pin } = parsed.data;
   const displayName = parsed.data.displayName.trim();
 
-  const clientIp = req.ip || req.socket.remoteAddress || "unknown";
-  const rateLimitKey = `${clientIp}:${displayName.toLowerCase()}`;
+  const rateLimitKey = `${clientAddress(req)}:${displayName.toLowerCase()}`;
   if (!checkRateLimit(rateLimitKey)) {
     res.status(429).json({ error: "Too many login attempts. Please try again in a few minutes." });
     return;
   }
 
-  const allAccounts = await db.select().from(studentAccountsTable);
+  let allAccounts;
+  try {
+    allAccounts = await db.select().from(studentAccountsTable);
+  } catch (err) {
+    // Not a wrong PIN: a database that is still waking up must not lock the child out.
+    loginAttempts.delete(rateLimitKey);
+    throw err;
+  }
   const matchingAccounts = allAccounts.filter(
     (a) => a.displayName.toLowerCase() === displayName.toLowerCase()
   );
@@ -463,6 +496,11 @@ router.post(
       const claims = tokens.claims();
       if (!claims) {
         res.status(401).json({ error: "No claims in ID token" });
+        return;
+      }
+
+      if (!(await mayLoginWithGoogle(claims as unknown as Record<string, unknown>))) {
+        res.status(403).json({ error: "This Google account is not a teacher account" });
         return;
       }
 

@@ -1,10 +1,10 @@
 import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
-import { spawn as spawnChild } from "child_process";
+import { spawn as spawnChild, spawnSync } from "child_process";
 import * as pty from "node-pty";
 import { getUserUploadDir } from "./adventureStorage";
-import { safeScriptFilename } from "./safety";
+import { runFilenames } from "./safety";
 import { parseDisplayChunk, type DisplayMessage } from "./display-protocol";
 
 // Re-exported so existing importers (websocket.ts) keep working unchanged.
@@ -66,6 +66,19 @@ function detectSandbox(): boolean {
 }
 export const SANDBOX_ENABLED = detectSandbox();
 
+/**
+ * Student programs get a network of their own with nothing in it: no internet, no database, no
+ * other service on this machine. Needs the right to create one (a Fly machine has it, a plain
+ * Docker container does not), so it is tried once at the start.
+ */
+function detectNetworkIsolation(): boolean {
+  if (!SANDBOX_ENABLED) return false;
+  const ok = spawnSync("unshare", ["--net", "true"], { stdio: "ignore", timeout: 5_000 }).status === 0;
+  if (!ok) console.warn("[ptyManager] cannot cut student programs off the network on this machine");
+  return ok;
+}
+export const NETWORK_ISOLATED = detectNetworkIsolation();
+
 const SWEEP_DIRS = ["/tmp", "/var/tmp", "/dev/shm"];
 const usedUids = new Set<number>();
 const UID_POOL_SIZE = MAX_CONCURRENT_SESSIONS + 10;
@@ -114,7 +127,11 @@ function killUidAndRelease(uid: number, tmpDir: string) {
       .catch((err) => console.error(`[ptyManager] cleanup for uid ${uid} failed:`, err))
       .finally(() => usedUids.delete(uid));
   };
-  const quarantine = () => setTimeout(cleanThenRelease, 60_000).unref();
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  const quarantine = () => {
+    clearTimeout(fallback);
+    setTimeout(cleanThenRelease, 60_000).unref();
+  };
   try {
     const killer = spawnChild(
       "setpriv",
@@ -127,7 +144,10 @@ function killUidAndRelease(uid: number, tmpDir: string) {
       quarantine();
     });
     killer.on("exit", cleanThenRelease);
-    setTimeout(cleanThenRelease, 5_000).unref();
+    // Files are only deleted once the processes are dead (a program still running could swap a
+    // folder for a link while root deletes), so give a very busy machine enough time.
+    fallback = setTimeout(cleanThenRelease, 30_000);
+    fallback.unref();
   } catch (err) {
     console.error(`[ptyManager] kill-by-uid spawn failed for ${uid}:`, err);
     quarantine();
@@ -202,7 +222,7 @@ export function buildLaunchCommand(scriptPath: string, uid: number | null): stri
   const python = `python3 -u ${shellQuote(scriptPath)}`;
   // nice: student code always yields the CPU to the Node server (terminals, sockets).
   const exec = uid !== null
-    ? `exec nice -n 10 setpriv --reuid=${uid} --regid=${uid} --clear-groups --no-new-privs ${python}`
+    ? `exec nice -n 10 ${NETWORK_ISOLATED ? "unshare --net " : ""}setpriv --reuid=${uid} --regid=${uid} --clear-groups --no-new-privs ${python}`
     : `exec nice -n 10 ${python}`;
   return `${limits.join("; ")}; ${exec}`;
 }
@@ -249,6 +269,8 @@ interface PtySession {
   tmpFile: string;
   tmpDir: string;
   uid: number | null;
+  /** Ran under its own uid: its folder is deleted by killUidAndRelease, after the processes are dead. */
+  sandboxed: boolean;
   idleTimer: ReturnType<typeof setTimeout>;
   hardTimer: ReturnType<typeof setTimeout>;
   onOutput: (data: string) => void;
@@ -330,7 +352,7 @@ function endSession(userId: string, session: PtySession, exitCode: number | null
   session.stopped = true;
   session.displayBuffer = "";
   killProcessTree(session);
-  removeTmpDir(session.tmpDir, userId);
+  if (!session.sandboxed) removeTmpDir(session.tmpDir, userId);
   if (exitCode !== null && !session.exitSent) {
     session.exitSent = true;
     try { session.onExit(exitCode); } catch (err) {
@@ -402,6 +424,11 @@ function copyUserUploads(userId: string, tmpDir: string, uid: number | null) {
   }
 }
 
+/** Button mashing: a second Run right after the first one is ignored, the first goes on. */
+export function isRunTooSoon(userId: string): boolean {
+  return sessions.has(userId) && Date.now() - (lastRunStart.get(userId) ?? 0) < MIN_RUN_INTERVAL_MS;
+}
+
 export function startPtySession(
   userId: string,
   files: { filename: string; content: string }[],
@@ -410,12 +437,8 @@ export function startPtySession(
   onExit: (code: number) => void,
   onDisplayEvent?: (event: DisplayMessage) => void
 ) {
-  // Button mashing: ignore a second Run within a few hundred ms. The run already
-  // started keeps going, so the student sees no difference.
-  const now = Date.now();
-  const last = lastRunStart.get(userId) ?? 0;
-  if (now - last < MIN_RUN_INTERVAL_MS && sessions.has(userId)) return;
-  lastRunStart.set(userId, now);
+  if (isRunTooSoon(userId)) return;
+  lastRunStart.set(userId, Date.now());
 
   const previous = sessions.get(userId);
   if (previous) {
@@ -443,6 +466,7 @@ export function startPtySession(
   }
 
   let tmpDir = "";
+  let tmpFile = "";
   let shell: pty.IPty;
   try {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pylearn_run_"));
@@ -450,9 +474,9 @@ export function startPtySession(
 
     // Filenames come straight off the WebSocket message — sanitize so a crafted
     // "../../x" can't write outside the per-run temp dir or be executed.
-    for (const f of files) {
-      const safeName = safeScriptFilename(f.filename);
-      const dest = path.join(tmpDir, safeName);
+    const { names, activeIndex } = runFilenames(files.map((f) => f.filename), activeFilename);
+    for (const [i, f] of files.entries()) {
+      const dest = path.join(tmpDir, names[i]);
       fs.writeFileSync(dest, typeof f.content === "string" ? f.content : "", "utf8");
       if (uid !== null) fs.chownSync(dest, uid, uid);
     }
@@ -460,7 +484,7 @@ export function startPtySession(
       fs.chownSync(tmpDir, uid, uid);
       fs.chmodSync(tmpDir, 0o700);
     }
-    const tmpFile = path.join(tmpDir, safeScriptFilename(activeFilename));
+    tmpFile = path.join(tmpDir, names[Math.max(activeIndex, 0)]);
 
     const modulesDir = resolveModulesDir();
 
@@ -474,7 +498,7 @@ export function startPtySession(
   } catch (err) {
     console.error(`[ptyManager] Failed to start run for user ${userId}:`, err);
     if (uid !== null) killUidAndRelease(uid, tmpDir);
-    if (tmpDir) removeTmpDir(tmpDir, userId);
+    else if (tmpDir) removeTmpDir(tmpDir, userId);
     onOutput("\r\n[Dein Programm konnte nicht starten. Versuch es noch einmal.]\r\n");
     onExit(1);
     return;
@@ -482,9 +506,10 @@ export function startPtySession(
 
   const session: PtySession = {
     process: shell,
-    tmpFile: path.join(tmpDir, safeScriptFilename(activeFilename)),
+    tmpFile,
     tmpDir,
     uid,
+    sandboxed: uid !== null,
     idleTimer: setTimeout(() => {}, 0),
     hardTimer: setTimeout(() => {}, 0),
     onOutput,

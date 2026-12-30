@@ -8,7 +8,9 @@ import type { AuthUser } from "@workspace/api-zod";
 export const ISSUER_URL = process.env.ISSUER_URL ?? "https://accounts.google.com";
 export const SESSION_COOKIE = "sid";
 export const STUDENT_SESSION_COOKIE = "sid_student";
-export const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+// Ten and a half days: a login must not run out in the middle of the same lesson a week
+// (or two) later, so it is no whole number of days.
+export const SESSION_TTL = 10.5 * 24 * 60 * 60 * 1000;
 
 export interface SessionData {
   user: AuthUser;

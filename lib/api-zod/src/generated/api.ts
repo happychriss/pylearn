@@ -100,24 +100,6 @@ export const GetMyProfileResponse = zod.object({
 });
 
 /**
- * @summary Set own role (first user becomes admin)
- */
-export const SetMyRoleBody = zod.object({
-  role: zod.enum(["admin", "student"]),
-});
-
-export const SetMyRoleResponse = zod.object({
-  id: zod.string(),
-  email: zod.string().nullable(),
-  firstName: zod.string().nullable(),
-  lastName: zod.string().nullable(),
-  profileImageUrl: zod.string().nullable(),
-  role: zod.enum(["admin", "student"]),
-  createdAt: zod.date(),
-  aiCredits: zod.number().optional(),
-});
-
-/**
  * @summary List files for a student
  */
 export const ListFilesQueryParams = zod.object({

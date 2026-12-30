@@ -13,6 +13,7 @@ import {
   stopPtySession,
   stopAllPtySessions,
   hasPtySession,
+  isRunTooSoon,
   type DisplayMessage,
 } from "./ptyManager";
 
@@ -33,6 +34,12 @@ const MSG_REFILL_PER_SEC = 100;
 // Above this much unsent data on a socket (slow school Wi-Fi), droppable output
 // (terminal text, drawings) is skipped instead of piling up in server memory.
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+// Drawings and scenes (a question above all) must arrive, so they may wait in a longer queue.
+const MAX_BUFFERED_DISPLAY_BYTES = 8 * 1024 * 1024;
+const DISPLAY_RETRY_MS = 200;
+// What a teacher sees who joins during or after a run.
+const MAX_HISTORY_TEXT = 64 * 1024;
+const MAX_HISTORY_DISPLAY_CHARS = 2 * 1024 * 1024;
 const PING_INTERVAL_MS = 30_000;
 // When a student's last tab disconnects, their running program keeps going for this
 // long (so a refresh or a Wi-Fi blip doesn't kill it), then it is stopped.
@@ -53,7 +60,20 @@ interface WsClient {
   lastRefill: number;
   lastHelpAt: number;
   droppedOutput: boolean;
+  /** Newest version of drawings that wait for a slow connection, by display id. */
+  waitingDisplays: Map<string, string>;
+  displayTimer?: ReturnType<typeof setTimeout>;
 }
+
+/** The current or last run of a student. */
+interface RunRecord {
+  runId?: string;
+  text: string;
+  displays: { id?: string; payload: string }[];
+  displayChars: number;
+  exitCode?: number;
+}
+const runs = new Map<string, RunRecord>();
 
 const clients = new Map<WebSocket, WsClient>();
 // Open sockets per user: a student is online while at least one tab is connected.
@@ -112,12 +132,74 @@ function safeSend(client: WsClient, payload: string, droppable = false): void {
 }
 
 /**
+ * Send a drawing, chart or scene step. On a slow connection only versions of a drawing that are
+ * already out of date are skipped; the newest one follows as soon as there is room.
+ */
+function sendDisplay(client: WsClient, payload: string, id?: string): void {
+  const { ws, waitingDisplays } = client;
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (id !== undefined && (ws.bufferedAmount > MAX_BUFFERED_BYTES || waitingDisplays.has(id))) {
+    waitingDisplays.set(id, payload);
+    client.displayTimer ??= setTimeout(() => flushDisplays(client), DISPLAY_RETRY_MS);
+    return;
+  }
+  if (ws.bufferedAmount > MAX_BUFFERED_DISPLAY_BYTES) {
+    client.droppedOutput = true;
+    return;
+  }
+  safeSend(client, payload);
+}
+
+function flushDisplays(client: WsClient): void {
+  client.displayTimer = undefined;
+  if (client.ws.readyState !== WebSocket.OPEN) return;
+  for (const [id, payload] of client.waitingDisplays) {
+    if (client.ws.bufferedAmount > MAX_BUFFERED_BYTES) break;
+    client.waitingDisplays.delete(id);
+    safeSend(client, payload);
+  }
+  if (client.waitingDisplays.size > 0) client.displayTimer = setTimeout(() => flushDisplays(client), DISPLAY_RETRY_MS);
+}
+
+/** Everyone who sees this student's output: their own tabs and teachers looking at them. */
+function eachWatcher(studentId: string, fn: (client: WsClient) => void): void {
+  clients.forEach((client) => {
+    if (client.userId === studentId || (client.role === "admin" && client.room === studentId)) fn(client);
+  });
+}
+
+function recordDisplay(run: RunRecord, id: string | undefined, payload: string): void {
+  const old = id === undefined ? undefined : run.displays.find((d) => d.id === id);
+  if (old) {
+    run.displayChars += payload.length - old.payload.length;
+    old.payload = payload;
+  } else {
+    run.displays.push({ id, payload });
+    run.displayChars += payload.length;
+  }
+  while (run.displayChars > MAX_HISTORY_DISPLAY_CHARS && run.displays.length > 1) {
+    run.displayChars -= run.displays.shift()!.payload.length;
+  }
+}
+
+/** A teacher who comes to help sees what the student sees, not an empty output. */
+function replayRun(client: WsClient, studentId: string): void {
+  const run = runs.get(studentId);
+  if (!run) return;
+  safeSend(client, JSON.stringify({ type: "run-started", userId: studentId }));
+  if (run.text) safeSend(client, JSON.stringify({ type: "pty-output", userId: studentId, data: run.text }));
+  for (const d of run.displays) safeSend(client, d.payload);
+  if (run.exitCode !== undefined) safeSend(client, JSON.stringify({ type: "pty-exit", userId: studentId, exitCode: run.exitCode }));
+}
+
+/**
  * Notify a student that their session has ended, then close their connections.
  * reason: "paused" | "deleted" | "kicked"
  * The message is delivered best-effort — if the socket is already closed it's a no-op.
  */
 export function closeUserConnections(userId: string, reason = "kicked") {
   stopPtySession(userId);
+  runs.delete(userId);
   const payload = JSON.stringify({ type: "session-terminated", reason });
   clients.forEach((client, ws) => {
     if (client.userId === userId) {
@@ -130,28 +212,24 @@ export function closeUserConnections(userId: string, reason = "kicked") {
   });
 }
 
+/** Null: not logged in. Throws if that cannot be checked right now. */
 async function authenticateWs(req: IncomingMessage): Promise<{ userId: string; role: string } | null> {
-  try {
-    const cookies = cookie.parse(req.headers.cookie || "");
-    // Check query param for session type (student vs admin)
-    const url = new URL(req.url || "", "http://localhost");
-    const sessionType = url.searchParams.get("sessionType");
-    const sid = sessionType === "student"
-      ? (cookies["sid_student"] || cookies["sid"])
-      : (cookies["sid"] || cookies["sid_student"]);
-    if (!sid) return null;
+  const cookies = cookie.parse(req.headers.cookie || "");
+  // Check query param for session type (student vs admin)
+  const url = new URL(req.url || "", "http://localhost");
+  const sessionType = url.searchParams.get("sessionType");
+  const sid = sessionType === "student"
+    ? (cookies["sid_student"] || cookies["sid"])
+    : (cookies["sid"] || cookies["sid_student"]);
+  if (!sid) return null;
 
-    const session = await getSession(sid);
-    if (!session?.user?.id) return null;
+  const session = await getSession(sid);
+  if (!session?.user?.id) return null;
 
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, session.user.id));
-    if (!user) return null;
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, session.user.id));
+  if (!user) return null;
 
-    return { userId: user.id, role: user.role };
-  } catch (err) {
-    console.error("[websocket] auth failed:", err);
-    return null;
-  }
+  return { userId: user.id, role: user.role };
 }
 
 function takeToken(client: WsClient): boolean {
@@ -185,6 +263,7 @@ export function setupWebSocket(server: Server) {
       lastRefill: Date.now(),
       lastHelpAt: 0,
       droppedOutput: false,
+      waitingDisplays: new Map(),
     };
     clients.set(ws, client);
 
@@ -236,6 +315,7 @@ export function setupWebSocket(server: Server) {
         broadcastToAdmins({ type: "user-offline", userId: client.userId });
       }
       clients.delete(ws);
+      clearTimeout(client.displayTimer);
       collab.drop(client.doc);
       if (client.room) notifyViewers(client.room);
     });
@@ -262,12 +342,14 @@ export function setupWebSocket(server: Server) {
       if (auth && !queuedRun) {
         // Tell the (re)connected tab whether a program is still running, so a run
         // that ended while the Wi-Fi was down does not leave the Run button stuck.
-        safeSend(client, JSON.stringify({ type: "run-state", running: hasPtySession(auth.userId) }));
+        safeSend(client, JSON.stringify({ type: "run-state", running: hasPtySession(auth.userId), runId: runs.get(auth.userId)?.runId }));
       }
       if (auth && auth.role !== "admin") notifyViewers(auth.userId, client);
     }).catch((err) => {
+      // Usually the database is not reachable. An open socket without a user would look connected
+      // while nothing works, so close it: the browser tries again on its own.
       console.error("[websocket] connection setup failed:", err);
-      authed = true;
+      try { ws.close(1013, "try again later"); } catch { /* gone */ }
     });
   });
 
@@ -319,6 +401,7 @@ interface WsMessage {
   fileId?: unknown;
   data?: unknown;
   code?: unknown;
+  runId?: unknown;
   files?: unknown;
   activeFilename?: unknown;
 }
@@ -326,23 +409,34 @@ interface WsMessage {
 const str = (v: unknown, max: number): string | undefined =>
   typeof v === "string" ? v.slice(0, max) : undefined;
 
-function parseRunFiles(msg: WsMessage): { filename: string; content: string }[] | null {
-  if (Array.isArray(msg.files)) {
-    if (msg.files.length === 0 || msg.files.length > MAX_FILES_PER_RUN) return null;
-    const files: { filename: string; content: string }[] = [];
-    for (const f of msg.files as unknown[]) {
-      if (!f || typeof f !== "object") return null;
-      const { filename, content } = f as { filename?: unknown; content?: unknown };
-      if (typeof filename !== "string" || typeof content !== "string") return null;
-      if (content.length > MAX_FILE_CHARS) return null;
-      files.push({ filename, content });
-    }
-    return files;
+interface RunFiles {
+  files: { filename: string; content: string }[];
+  activeFilename: string;
+  /** Too big to run with the others. */
+  skipped: string[];
+}
+
+function parseRunFiles(msg: WsMessage): RunFiles | string {
+  const TOO_BIG = "[Dein Programm ist zu groß zum Ausführen.]";
+  if (typeof msg.code === "string") {
+    return msg.code.length <= MAX_FILE_CHARS
+      ? { files: [{ filename: "script.py", content: msg.code }], activeFilename: "script.py", skipped: [] }
+      : TOO_BIG;
   }
-  if (typeof msg.code === "string" && msg.code.length <= MAX_FILE_CHARS) {
-    return [{ filename: "script.py", content: msg.code }];
+  const all: { filename: string; content: string }[] = [];
+  for (const f of Array.isArray(msg.files) ? (msg.files as unknown[]) : []) {
+    const { filename, content } = (f ?? {}) as { filename?: unknown; content?: unknown };
+    if (typeof filename === "string" && typeof content === "string") all.push({ filename: filename.slice(0, 200), content });
   }
-  return null;
+  if (all.length === 0) return "[Dein Programm konnte nicht starten. Versuch es noch einmal.]";
+  const wanted = str(msg.activeFilename, 200);
+  const active = all.find((f) => f.filename === wanted) ?? all[0];
+  if (active.content.length > MAX_FILE_CHARS) return TOO_BIG;
+  // One huge file next to the program must not stop every other program from running.
+  const others = all.filter((f) => f !== active);
+  const skipped = others.filter((f) => f.content.length > MAX_FILE_CHARS).map((f) => f.filename);
+  const rest = others.filter((f) => f.content.length <= MAX_FILE_CHARS).slice(0, MAX_FILES_PER_RUN - 1);
+  return { files: [active, ...rest], activeFilename: active.filename, skipped };
 }
 
 function handleMessage(client: WsClient, msg: WsMessage) {
@@ -395,6 +489,7 @@ function handleMessage(client: WsClient, msg: WsMessage) {
           safeSend(client, JSON.stringify({ type: "student-file", userId: studentId, fileId: c.activeFileId }));
         }
       });
+      if (previous !== studentId) replayRun(client, studentId);
       break;
     }
 
@@ -434,33 +529,52 @@ function handleMessage(client: WsClient, msg: WsMessage) {
 
     case "run-code": {
       const userId = client.userId;
-      const files = parseRunFiles(msg);
-      if (!files) {
-        safeSend(client, JSON.stringify({ type: "pty-output", data: "\r\n[Dein Programm ist zu groß zum Ausführen.]\r\n" }));
-        safeSend(client, JSON.stringify({ type: "pty-exit", exitCode: 1 }));
+      // The browser numbers its runs, so the late end of an old run is not taken for the new one's.
+      const runId = str(msg.runId, 64);
+      const parsed = parseRunFiles(msg);
+      if (typeof parsed === "string") {
+        safeSend(client, JSON.stringify({ type: "pty-output", runId, data: `\r\n${parsed}\r\n` }));
+        safeSend(client, JSON.stringify({ type: "pty-exit", runId, exitCode: 1 }));
         return;
       }
-      const activeFilename = str(msg.activeFilename, 200) ?? files[0].filename;
-      broadcastToAdminsViewing(userId, { type: "run-started", userId });
+      if (isRunTooSoon(userId)) {
+        // Clicked twice: the first run goes on, so this browser has to follow that one.
+        safeSend(client, JSON.stringify({ type: "run-state", running: true, runId: runs.get(userId)?.runId }));
+        return;
+      }
+
+      const run: RunRecord = { runId, text: "", displays: [], displayChars: 0 };
+      runs.set(userId, run);
+      eachWatcher(userId, (c) => {
+        c.waitingDisplays.clear();
+        safeSend(c, JSON.stringify({ type: "run-started", userId, runId }));
+      });
+      const output = (data: string) => {
+        run.text = (run.text + data).slice(-MAX_HISTORY_TEXT);
+        const payload = JSON.stringify({ type: "pty-output", userId, runId, data });
+        eachWatcher(userId, (c) => safeSend(c, payload, true));
+      };
 
       startPtySession(
         userId,
-        files,
-        activeFilename,
-        (data) => {
-          broadcastToUser(userId, { type: "pty-output", data }, true);
-          broadcastToAdminsViewing(userId, { type: "pty-output", userId, data }, true);
-        },
+        parsed.files,
+        parsed.activeFilename,
+        output,
         (exitCode) => {
-          broadcastToUser(userId, { type: "pty-exit", exitCode });
-          broadcastToAdminsViewing(userId, { type: "pty-exit", userId, exitCode });
+          run.exitCode = exitCode;
+          const payload = JSON.stringify({ type: "pty-exit", userId, runId, exitCode });
+          eachWatcher(userId, (c) => safeSend(c, payload));
         },
-        (displayMsg: DisplayMessage) => {
-          const payload = { type: "display-event", userId, event: displayMsg };
-          broadcastToUser(userId, payload, true);
-          broadcastToAdminsViewing(userId, payload, true);
+        (event: DisplayMessage) => {
+          const payload = JSON.stringify({ type: "display-event", userId, runId, event });
+          const id = typeof event.id === "string" && !event.append ? event.id : undefined;
+          recordDisplay(run, id, payload);
+          eachWatcher(userId, (c) => sendDisplay(c, payload, id));
         }
       );
+      if (parsed.skipped.length > 0) {
+        output(`[Zu groß und deshalb nicht dabei: ${parsed.skipped.join(", ")}]\r\n`);
+      }
       break;
     }
 
@@ -471,13 +585,14 @@ function handleMessage(client: WsClient, msg: WsMessage) {
     }
 
     case "stop-code": {
-      const wasRunning = hasPtySession(client.userId);
-      stopPtySession(client.userId);
+      const { userId } = client;
+      const wasRunning = hasPtySession(userId);
+      stopPtySession(userId);
+      const run = runs.get(userId);
+      if (run && wasRunning) run.exitCode = -1;
       // Every tab of this student (and a watching teacher) leaves the running state.
-      broadcastToUser(client.userId, { type: "pty-exit", exitCode: -1 });
-      if (wasRunning) {
-        broadcastToAdminsViewing(client.userId, { type: "pty-exit", userId: client.userId, exitCode: -1 });
-      }
+      const payload = JSON.stringify({ type: "pty-exit", userId, runId: wasRunning ? run?.runId : str(msg.runId, 64), exitCode: -1 });
+      eachWatcher(userId, (c) => { if (wasRunning || c.userId === userId) safeSend(c, payload); });
       break;
     }
   }

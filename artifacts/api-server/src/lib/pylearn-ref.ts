@@ -85,18 +85,17 @@ Figure methods:
 
 ### Advanced: raw Plotly JSON via display()
 
-For trace types Figure doesn't wrap (pie, histogram, box, …) send raw Plotly JSON — still no third-party package:
+For a pie chart, which Figure doesn't wrap, send raw Plotly JSON — still no third-party package:
 
 \`\`\`python
 pylearn.display({
     "data": [
-        {"type": "pie",       "labels": ["A", "B"], "values": [3, 5]},
-        {"type": "histogram", "x": [1, 1, 2, 3, 3, 3]},
+        {"type": "pie", "labels": ["A", "B"], "values": [3, 5]},
     ],
     "layout": {"title": "My Chart", "height": 300}
 }, mime="application/vnd.plotly+json")
 \`\`\`
-Supported types: bar, scatter, pie, histogram, box, and all standard Plotly types.
+Supported types: bar, scatter and pie only. For a histogram count the values first and draw them with .bar().
 
 You can also pass an HTML string to \`pylearn.show("<b>hi</b>")\` for simple formatted output.
 
@@ -121,9 +120,9 @@ t = pylearn.Turtle(width=600, height=400)  # canvas size (default 600×400)
 #   t.bgcolor("#00ff00")
 #   t.penup(); t.goto(300, 250); t.pendown()   # bottom of face circle
 #   t.fillcolor("#ff69b4"); t.begin_fill(); t.circle(80); t.end_fill()
-#   t.penup(); t.goto(265, 195); t.pendown()
+#   t.penup(); t.goto(265, 145); t.pendown()
 #   t.dot(16, "#000000")                        # left eye
-#   t.penup(); t.goto(335, 195); t.pendown()
+#   t.penup(); t.goto(335, 145); t.pendown()
 #   t.dot(16, "#000000")                        # right eye
 #   t.done()
 
@@ -248,12 +247,11 @@ HTML output is shown in a sandboxed box about 300 px high: HTML and CSS work, Ja
 
 \`\`\`python
 pylearn.display_image("photo.png")   # reads the file, sends it as base64 to Output Panel
-                                     # file must be in the same folder as the script
 \`\`\`
 
-Workspace files are text files, so a student cannot put a photo next to the program: display_image only
-works for image files the program creates itself. Pictures uploaded in the Images panel are for adventure
-scenes: \`scene("name")\` as background or \`show_sprite("name", x, y)\` as a figure.
+Works for pictures the student uploaded in the Images panel (use the name shown there) and for image files
+the program creates itself. In an adventure use the uploaded pictures with \`scene("name")\` as background
+or \`show_sprite("name", x, y)\` as a figure instead.
 
 ---
 

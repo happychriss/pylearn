@@ -35,6 +35,13 @@ router.post("/admin/programs", async (req, res): Promise<void> => {
     });
     return;
   }
+  // Programs are given to students by name, so a second one could never be assigned.
+  const [sameName] = await db.select({ id: programTemplatesTable.id }).from(programTemplatesTable)
+    .where(eq(programTemplatesTable.filename, trimmed)).limit(1);
+  if (sameName) {
+    res.status(409).json({ error: "A program with this name already exists" });
+    return;
+  }
   const [program] = await db
     .insert(programTemplatesTable)
     .values({

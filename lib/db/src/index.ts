@@ -18,8 +18,10 @@ class RetryingPool extends Pool {
   connect(callback: (err: Error | undefined, client: pg.PoolClient | undefined, done: (release?: unknown) => void) => void): void;
   connect(callback?: (err: Error | undefined, client: pg.PoolClient | undefined, done: (release?: unknown) => void) => void): Promise<pg.PoolClient> | void {
     const attempt = connectWithRetry(() => super.connect(), {
-      attempts: 5,
+      attempts: Infinity,
       initialDelayMs: 500,
+      maxDelayMs: 2_000,
+      deadlineMs: 30_000,
       onRetry: (n, err) => console.warn(`[db] connect attempt ${n} failed (${err instanceof Error ? err.message : String(err)}), retrying`),
     });
     if (!callback) return attempt;
@@ -32,7 +34,7 @@ class RetryingPool extends Pool {
 
 export const pool = new RetryingPool({
   connectionString: process.env.DATABASE_URL,
-  max: 5,
+  max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
   keepAlive: true,

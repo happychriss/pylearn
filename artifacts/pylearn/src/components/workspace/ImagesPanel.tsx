@@ -117,7 +117,7 @@ function ImageGroup({ title, hint, empty, images, shared, editable }: ImageGroup
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="w-6 h-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+                  className="w-6 h-6 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
                   aria-label={`${t('common.delete')}: ${imageCodeName(img.filename)}`}
                   onClick={() => handleDelete(img.filename)}
                 >

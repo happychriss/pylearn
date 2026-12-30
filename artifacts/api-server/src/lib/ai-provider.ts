@@ -17,6 +17,11 @@ export const MODELS = {
   gemini: "gemini-2.0-flash",
 } as const;
 
+/** The answer hit the length limit. Thrown so that nobody works with half a program. */
+export class AnswerTooLongError extends Error {
+  constructor() { super("The answer was too long and got cut off."); }
+}
+
 export function resolveApiKey(config: { provider: string; apiKey: string | null }): string | null {
   if (config.provider === "openai") return null;
   const key = config.apiKey;
@@ -59,14 +64,12 @@ export async function streamFromProvider(
     }
     if (finishReason === "length") {
       // Tell the student instead of leaving a half answer (an agent change would be incomplete).
-      throw new Error("The answer was too long and got cut off. Please ask for a smaller step.");
+      throw new AnswerTooLongError();
     }
   } else if (config.provider === "anthropic") {
     const apiKey = resolveApiKey(config);
     if (!apiKey) {
-      const errMsg = "Error: Anthropic API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
-      onText(errMsg);
-      return errMsg;
+      throw new Error("Anthropic API key not configured");
     }
     
     const anthropic = new Anthropic({ apiKey });
@@ -86,13 +89,12 @@ export async function streamFromProvider(
         fullContent += content;
         onText(content);
       }
+      if (event.type === "message_delta" && event.delta.stop_reason === "max_tokens") throw new AnswerTooLongError();
     }
   } else if (config.provider === "gemini") {
     const apiKey = resolveApiKey(config);
     if (!apiKey) {
-      const errMsg = "Error: Gemini API key not configured. Set it in admin settings using ENV:VARIABLE_NAME format.";
-      onText(errMsg);
-      return errMsg;
+      throw new Error("Gemini API key not configured");
     }
     
     const genAI = new GoogleGenAI({ apiKey });
@@ -114,6 +116,7 @@ export async function streamFromProvider(
         fullContent += text;
         onText(text);
       }
+      if (chunk.candidates?.[0]?.finishReason === "MAX_TOKENS") throw new AnswerTooLongError();
     }
   }
 

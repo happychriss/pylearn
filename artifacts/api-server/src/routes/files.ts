@@ -56,6 +56,14 @@ function rejectShadowingName(filename: unknown, res: Response): boolean {
   return true;
 }
 
+/** Two files with one name: only one of them could be run or imported. */
+async function rejectDuplicateName(userId: string, filename: string, res: Response): Promise<boolean> {
+  const files = await db.select({ filename: filesTable.filename }).from(filesTable).where(eq(filesTable.userId, userId));
+  if (!files.some((f) => f.filename.trim() === filename.trim())) return false;
+  res.status(409).json({ error: "A file with this name already exists" });
+  return true;
+}
+
 router.post("/files", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Not authenticated" });
@@ -69,6 +77,7 @@ router.post("/files", async (req, res): Promise<void> => {
   }
 
   if (rejectShadowingName(parsed.data.filename, res)) return;
+  if (await rejectDuplicateName(req.user.id, parsed.data.filename, res)) return;
 
   const [file] = await db
     .insert(filesTable)
@@ -145,6 +154,7 @@ router.patch("/files/:id", async (req, res): Promise<void> => {
 
   if (body.data.filename !== undefined && body.data.filename !== existing.filename) {
     if (rejectShadowingName(body.data.filename, res)) return;
+    if (await rejectDuplicateName(existing.userId, body.data.filename, res)) return;
   }
 
   if (body.data.filename !== undefined) {

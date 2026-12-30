@@ -80,3 +80,22 @@ test("applyChanges: multiple sequential changes", () => {
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.result, "import x\nimport y\nrun(y)\n");
 });
+
+test("applyChanges: a blank or missing anchor is refused instead of looping forever", () => {
+  for (const old_text of ["", "   ", "\n", undefined, 5]) {
+    const r = applyChanges("a = 1\n", [{ old_text, new_text: "b" } as never]);
+    assert.equal(r.ok, false);
+  }
+  assert.equal(applyChanges("a = 1\n", [null as never]).ok, false);
+  assert.deepEqual(findMatch("a = 1", ""), { kind: "missing" });
+});
+
+test("applyChanges: a loose match does not double the indentation", () => {
+  const r = applyChanges("if x:\n    print( 'a' )\n", [{ old_text: "  print(  'a'  )", new_text: "    print('b')" }]);
+  assert.deepEqual(r, { ok: true, result: "if x:\n    print('b')\n" });
+});
+
+test("applyChanges: a loose match works at the end of the file", () => {
+  const r = applyChanges("a = 1\nPrint('x')", [{ old_text: "print('x')", new_text: "print('y')" }]);
+  assert.deepEqual(r, { ok: true, result: "a = 1\nprint('y')" });
+});

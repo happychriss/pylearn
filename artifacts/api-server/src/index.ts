@@ -5,6 +5,7 @@ import app from "./app";
 import { setupWebSocket, shutdownWebSocket } from "./lib/websocket";
 import { collab } from "./lib/collab";
 import { cleanupExpiredSessions } from "./lib/auth";
+import { startWatchdog } from "./lib/watchdog";
 import { prepareSandboxFilesystem, SANDBOX_ENABLED, activePtySessionCount } from "./lib/ptyManager";
 import { UPLOAD_BASE } from "./lib/adventureStorage";
 
@@ -36,7 +37,7 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 // In a classroom one bad request must never take the server down for the whole class.
-// Log loudly instead of crashing; Fly's health check restarts us if we are truly stuck.
+// Log loudly instead of crashing; the watchdog below ends us if we are truly stuck.
 process.on("unhandledRejection", (reason) => {
   console.error("[process] unhandled promise rejection:", reason);
 });
@@ -50,6 +51,7 @@ try {
 } catch { /* not root or not Linux */ }
 
 prepareSandboxFilesystem(UPLOAD_BASE);
+if (process.env.NODE_ENV === "production") startWatchdog();
 
 // Log when the server gets sluggish (every terminal in class lags with it), so
 // `fly logs` after a lesson shows whether the machine was too small.
@@ -98,7 +100,10 @@ async function shutdown(signal: string) {
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
-// Periodically purge expired sessions (hourly). Best-effort; errors are logged.
-setInterval(() => {
+// Purge expired sessions now and every hour. Best-effort; errors are logged. The first one also
+// wakes the database as soon as somebody opens the page, before the class logs in.
+const purgeSessions = () => {
   cleanupExpiredSessions().catch((e) => console.error("[sessions] cleanup failed:", e));
-}, 60 * 60 * 1000).unref();
+};
+purgeSessions();
+setInterval(purgeSessions, 60 * 60 * 1000).unref();
