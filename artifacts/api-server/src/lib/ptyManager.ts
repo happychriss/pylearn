@@ -180,7 +180,9 @@ export function buildLaunchCommand(scriptPath: string, uid: number | null): stri
   const limits = [
     // Highest OOM score: if memory runs out, the kernel kills student code, not Node.
     "echo 1000 > /proc/self/oom_score_adj 2>/dev/null",
-    `ulimit -t ${CPU_LIMIT_SECS} 2>/dev/null`,
+    // Soft limit first (SIGXCPU: the student reads that a loop never ends). With equal
+    // limits the kernel sends SIGKILL, which looks like a memory problem.
+    `ulimit -S -t ${CPU_LIMIT_SECS} 2>/dev/null; ulimit -H -t ${CPU_LIMIT_SECS + 2} 2>/dev/null`,
     `ulimit -v ${MEMORY_LIMIT_KB} 2>/dev/null`,
     `ulimit -f ${MAX_FILE_KB} 2>/dev/null`,
     `ulimit -n ${MAX_OPEN_FILES} 2>/dev/null`,
