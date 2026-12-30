@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t } from '@/lib/i18n';
 import { ChatMessage } from '@workspace/api-client-react';
 
@@ -33,12 +33,16 @@ type SseEvent = SseTextEvent | SseSuggestionEvent | SseDoneEvent;
 export function useChatStream() {
   const [messages, setMessages] = useState<StreamingMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  // A second send while an answer is running would cost another credit.
+  const sending = useRef(false);
 
   const sendMessage = async (
     content: string, 
     fileContext?: string, 
     filename?: string
   ) => {
+    if (sending.current) return;
+    sending.current = true;
     const newMessageId = Date.now().toString();
     const userMsg: StreamingMessage = { id: newMessageId + '-u', role: 'user', content };
     
@@ -129,6 +133,7 @@ export function useChatStream() {
         prev.map(m => m.id === astMsgId ? { ...m, content: t('ui.chat_error') } : m)
       );
     } finally {
+      sending.current = false;
       setIsStreaming(false);
     }
   };

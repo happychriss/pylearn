@@ -313,6 +313,7 @@ export const StudentLoginResponse = zod.object({
 export const ListStudentAccountsResponseItem = zod.object({
   id: zod.string(),
   displayName: zod.string(),
+  groupName: zod.string().nullish(),
   pin: zod.string(),
   isPaused: zod.boolean(),
   aiCredits: zod.number(),
@@ -346,6 +347,7 @@ export const ToggleStudentPauseBody = zod.object({
 export const ToggleStudentPauseResponse = zod.object({
   id: zod.string(),
   displayName: zod.string(),
+  groupName: zod.string().nullish(),
   pin: zod.string(),
   isPaused: zod.boolean(),
   aiCredits: zod.number(),
@@ -366,6 +368,58 @@ export const DeleteStudentAccountResponse = zod.object({
 });
 
 /**
+ * @summary Create a group of student accounts with generated login names and PINs
+ */
+export const createStudentGroupBodyNameMax = 60;
+
+export const createStudentGroupBodyCountMax = 40;
+
+export const createStudentGroupBodyAiCreditsDefault = 10;
+export const createStudentGroupBodyAiCreditsMin = 0;
+export const createStudentGroupBodyAiCreditsMax = 100;
+
+export const CreateStudentGroupBody = zod.object({
+  name: zod.string().min(1).max(createStudentGroupBodyNameMax),
+  count: zod.number().min(1).max(createStudentGroupBodyCountMax),
+  aiCredits: zod
+    .number()
+    .min(createStudentGroupBodyAiCreditsMin)
+    .max(createStudentGroupBodyAiCreditsMax)
+    .default(createStudentGroupBodyAiCreditsDefault)
+    .describe("AI credits each account starts with"),
+});
+
+/**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+export const GetTeacherLibraryResponseItem = zod.object({
+  teacherOnly: zod
+    .boolean()
+    .describe("Only for the teacher to show, cannot be assigned to students"),
+  filename: zod.string(),
+  content: zod.string(),
+});
+export const GetTeacherLibraryResponse = zod.array(
+  GetTeacherLibraryResponseItem,
+);
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const ResetTeacherFileParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ResetTeacherFileResponse = zod.object({
+  id: zod.number(),
+  userId: zod.string(),
+  filename: zod.string(),
+  content: zod.string(),
+  createdAt: zod.date(),
+  updatedAt: zod.date(),
+});
+
+/**
  * @summary List all students with online status
  */
 export const ListStudentsResponseItem = zod.object({
@@ -380,6 +434,31 @@ export const ListStudentsResponseItem = zod.object({
 export const ListStudentsResponse = zod.array(ListStudentsResponseItem);
 
 /**
+ * @summary Set AI credits for all accounts of a group or for the whole class
+ */
+
+export const setStudentCreditsBodyAiCreditsMin = 0;
+export const setStudentCreditsBodyAiCreditsMax = 100;
+
+export const SetStudentCreditsBody = zod.object({
+  scope: zod.enum(["all", "group"]),
+  groupName: zod
+    .string()
+    .min(1)
+    .optional()
+    .describe("Required when scope is group"),
+  aiCredits: zod
+    .number()
+    .min(setStudentCreditsBodyAiCreditsMin)
+    .max(setStudentCreditsBodyAiCreditsMax),
+});
+
+export const SetStudentCreditsResponse = zod.object({
+  updated: zod.number(),
+  aiCredits: zod.number(),
+});
+
+/**
  * @summary Set AI credits for a student
  */
 export const UpdateStudentCreditsParams = zod.object({
@@ -387,9 +466,13 @@ export const UpdateStudentCreditsParams = zod.object({
 });
 
 export const updateStudentCreditsBodyAiCreditsMin = 0;
+export const updateStudentCreditsBodyAiCreditsMax = 100;
 
 export const UpdateStudentCreditsBody = zod.object({
-  aiCredits: zod.number().min(updateStudentCreditsBodyAiCreditsMin),
+  aiCredits: zod
+    .number()
+    .min(updateStudentCreditsBodyAiCreditsMin)
+    .max(updateStudentCreditsBodyAiCreditsMax),
 });
 
 export const UpdateStudentCreditsResponse = zod.object({

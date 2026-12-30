@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { APP_VERSION } from '@/lib/version';
 import { useAuth } from '@workspace/auth-web';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { setSessionType } from '@/lib/session-type';
 
 import { useListStudents, useGetAiConfig, useUpdateAiConfig, useListHelpRequests, useDismissHelpRequest, useListStudentAccounts, useCreateStudentAccount, useToggleStudentPause, useDeleteStudentAccount, useUpdateStudentCredits, useListCheatSheets, useCreateCheatSheet, useUpdateCheatSheet, useDeleteCheatSheet, useToggleCheatSheet, getListStudentsQueryKey, getListHelpRequestsQueryKey, getListStudentAccountsQueryKey, getGetAiConfigQueryKey } from '@workspace/api-client-react';
@@ -16,15 +16,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { BookOpen, Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, ChevronDown, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
+import { Settings, Users, AlertCircle, LogOut, UserPlus, Pause, Play, Trash2, Copy, Check, Plus, FileCode, Library, ChevronRight, MessageCircle, RotateCcw, FileText, Eye, EyeOff, Pencil } from 'lucide-react';
 import { timeAgo, useTranslation } from '@/lib/i18n';
 import { useWebSocket } from '@/hooks/use-websocket';
+import { Logo } from '@/components/Logo';
+import { Switch } from '@/components/ui/switch';
+import { AssignMenu } from '@/components/admin/AssignMenu';
+import { CreateGroupForm } from '@/components/admin/CreateGroupForm';
+import { LoginCardsButton } from '@/components/admin/LoginCardsButton';
+import { SetCreditsButton } from '@/components/admin/SetCreditsButton';
+import { groupAccounts, TEACHER_DEMO_ID } from '@/lib/student-groups';
 import { toast } from '@/hooks/use-toast';
 
 interface ProgramTemplate {
   id: number;
   filename: string;
   content: string;
+  teacherOnly: boolean;
   createdByAdminId: string;
   createdAt: string;
   updatedAt: string;
@@ -188,6 +196,7 @@ export default function AdminDashboard() {
   const [formData, setFormData] = useState<AiConfigForm | null>(null);
   const [newStudentName, setNewStudentName] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showGroupForm, setShowGroupForm] = useState(false);
   const [createdPin, setCreatedPin] = useState<{ name: string; pin: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [copiedPin, setCopiedPin] = useState<string | null>(null);
@@ -195,14 +204,13 @@ export default function AdminDashboard() {
   const [programs, setPrograms] = useState<ProgramTemplate[]>([]);
   const [programsLoading, setProgramsLoading] = useState(false);
   const [deleteProgramConfirm, setDeleteProgramConfirm] = useState<number | null>(null);
-  const [assigningProgram, setAssigningProgram] = useState<number | null>(null);
   const [newProgramOpen, setNewProgramOpen] = useState(false);
   const [newProgramFilename, setNewProgramFilename] = useState('');
   const [newProgramContent, setNewProgramContent] = useState('');
+  const [newProgramTeacherOnly, setNewProgramTeacherOnly] = useState(false);
   const [savingProgram, setSavingProgram] = useState(false);
   const [editingProgram, setEditingProgram] = useState<ProgramTemplate | null>(null);
   const [editProgramContent, setEditProgramContent] = useState('');
-  const [assigningAll, setAssigningAll] = useState<number | null>(null);
   const [libraryRef, setLibraryRef] = useState<string | null>(null);
   const [libraryRefOpen, setLibraryRefOpen] = useState(false);
 
@@ -210,7 +218,6 @@ export default function AdminDashboard() {
   const [prompts, setPrompts] = useState<PromptTemplate[]>([]);
   const [promptsLoading, setPromptsLoading] = useState(false);
   const [deletePromptConfirm, setDeletePromptConfirm] = useState<number | null>(null);
-  const [assigningPrompt, setAssigningPrompt] = useState<number | null>(null);
   const [newPromptOpen, setNewPromptOpen] = useState(false);
   const [newPromptTitle, setNewPromptTitle] = useState('');
   const [newPromptContent, setNewPromptContent] = useState('');
@@ -301,7 +308,7 @@ export default function AdminDashboard() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename, content: newProgramContent }),
+        body: JSON.stringify({ filename, content: newProgramContent, teacherOnly: newProgramTeacherOnly }),
       });
       if (res.ok) {
         await fetchPrograms();
@@ -309,6 +316,7 @@ export default function AdminDashboard() {
         setNewProgramOpen(false);
         setNewProgramFilename('');
         setNewProgramContent('');
+        setNewProgramTeacherOnly(false);
       } else {
         const err = await res.json();
         toast({ title: t('ui.save_failed'), description: err.error || t('ui.unknown_error'), variant: 'destructive' });
@@ -341,44 +349,20 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAssignAll = async (programId: number) => {
-    if (!studentAccounts || studentAccounts.length === 0) return;
-    setAssigningAll(programId);
+  const handleTeacherOnly = async (program: ProgramTemplate, teacherOnly: boolean) => {
+    const show = (value: boolean) => setPrograms(prev => prev.map(p => p.id === program.id ? { ...p, teacherOnly: value } : p));
+    show(teacherOnly);
     try {
-      // Check every response: on classroom WiFi some requests can fail, and the
-      // teacher must know which students did not get the program.
-      const results = await Promise.all(studentAccounts.map(async account => {
-        try {
-          const res = await fetch(`/api/admin/programs/${programId}/assign`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ studentId: account.id }),
-          });
-          if (!res.ok) return { account, status: 'failed' as const };
-          const body = await res.json().catch(() => ({}));
-          return { account, status: body?.alreadyAssigned ? 'skipped' as const : 'sent' as const };
-        } catch {
-          return { account, status: 'failed' as const };
-        }
-      }));
-      const sent = results.filter(r => r.status === 'sent').length;
-      const skipped = results.filter(r => r.status === 'skipped').length;
-      const failed = results.filter(r => r.status === 'failed');
-      setAssigningProgram(null);
-      const parts = [t(sent === 1 ? 'ui.sent_to_one' : 'ui.sent_to_other', { count: sent })];
-      if (skipped) parts.push(t('ui.already_had', { count: skipped }));
-      if (failed.length) {
-        toast({
-          title: t('ui.some_failed'),
-          description: t('ui.some_failed_desc', { sent: parts.join(', '), names: failed.map(f => f.account.displayName).join(', ') }),
-          variant: 'destructive',
-        });
-      } else {
-        toast({ title: t('ui.assigned'), description: parts.join(', ') });
-      }
-    } finally {
-      setAssigningAll(null);
+      const res = await fetch(`/api/admin/programs/${program.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teacherOnly }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      show(!teacherOnly);
+      toast({ title: t('ui.error'), description: t('ui.program_save_error'), variant: 'destructive' });
     }
   };
 
@@ -388,24 +372,6 @@ export default function AdminDashboard() {
       setDeleteProgramConfirm(null);
       setPrograms(prev => prev.filter(p => p.id !== id));
       toast({ title: t('ui.deleted'), description: t('ui.program_removed') });
-    }
-  };
-
-  const handleAssignProgram = async (programId: number, studentId: string, studentName: string) => {
-    const res = await fetch(`/api/admin/programs/${programId}/assign`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId }),
-    });
-    if (res.ok) {
-      setAssigningProgram(null);
-      const body = await res.json().catch(() => ({}));
-      toast(body?.alreadyAssigned
-        ? { title: t('ui.already_there'), description: t('ui.program_exists', { name: studentName }) }
-        : { title: t('ui.assigned'), description: t('ui.program_sent', { name: studentName }) });
-    } else {
-      toast({ title: t('ui.error'), description: t('ui.program_assign_error'), variant: 'destructive' });
     }
   };
 
@@ -462,6 +428,8 @@ export default function AdminDashboard() {
     });
   };
 
+  const studentCount = (studentAccounts ?? []).filter(a => a.id !== TEACHER_DEMO_ID).length;
+
   const handleResetCredits = (id: string, displayName: string) => {
     updateCredits.mutate({ id, data: { aiCredits: 10 } }, {
       onSuccess: () => {
@@ -506,24 +474,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAssignPrompt = async (promptId: number, studentId: string, studentName: string) => {
-    const res = await fetch(`/api/admin/prompts/${promptId}/assign`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId }),
-    });
-    if (res.ok) {
-      setAssigningPrompt(null);
-      const body = await res.json().catch(() => ({}));
-      toast(body?.alreadyAssigned
-        ? { title: t('ui.already_there'), description: t('ui.prompt_exists', { name: studentName }) }
-        : { title: t('ui.assigned'), description: t('ui.prompt_sent', { name: studentName }) });
-    } else {
-      toast({ title: t('ui.error'), description: t('ui.prompt_assign_error'), variant: 'destructive' });
-    }
-  };
-
   const copyPin = (pin: string, id: string) => {
     navigator.clipboard.writeText(pin);
     setCopiedPin(id);
@@ -536,7 +486,7 @@ export default function AdminDashboard() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
-              <BookOpen className="w-5 h-5" />
+              <Logo className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-display font-bold">{t('admin.title')}</h1>
             <span className="text-[10px] text-muted-foreground font-mono self-center">{APP_VERSION}</span>
@@ -550,15 +500,22 @@ export default function AdminDashboard() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Tabs defaultValue="overview" className="w-full">
-          <TabsList className="grid w-full grid-cols-7 mb-8">
+          <div className="flex items-center gap-3 mb-8">
+          <TabsList className="grid flex-1 grid-cols-6">
             <TabsTrigger value="overview">{t('admin.tab_overview')}</TabsTrigger>
             <TabsTrigger value="students">{t('admin.tab_students')}</TabsTrigger>
             <TabsTrigger value="programs">{t('admin.tab_programs')}</TabsTrigger>
             <TabsTrigger value="prompts">{t('admin.tab_prompts')}</TabsTrigger>
             <TabsTrigger value="cheatsheets">{t('admin.tab_cheatsheets')}</TabsTrigger>
             <TabsTrigger value="settings">{t('admin.tab_settings')}</TabsTrigger>
-            <TabsTrigger value="my-workspace">{t('admin.tab_my_workspace')}</TabsTrigger>
           </TabsList>
+          {/* Opens another page, so it is a link and not a tab. Highlighted: used every day. */}
+          <Button asChild title={t('admin.teacher_workspace_hint')}>
+            <Link href="/admin/demo-workspace">
+              <FileCode className="w-4 h-4" /> {t('admin.teacher_workspace')}
+            </Link>
+          </Button>
+          </div>
 
           <TabsContent value="overview">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -633,11 +590,20 @@ export default function AdminDashboard() {
                   <CardTitle className="flex items-center gap-2"><UserPlus className="w-5 h-5"/> {t('admin.students_title')}</CardTitle>
                   <CardDescription>{t('admin.students_desc')}</CardDescription>
                 </div>
-                <Button onClick={() => { setShowCreateForm(true); setCreatedPin(null); }}>
-                  <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_btn')}
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => { setShowCreateForm(true); setShowGroupForm(false); setCreatedPin(null); }}>
+                    <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_btn')}
+                  </Button>
+                  <Button onClick={() => { setShowGroupForm(true); setShowCreateForm(false); setCreatedPin(null); }}>
+                    <Users className="w-4 h-4 mr-2" /> {t('admin.group_create_btn')}
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
+                {showGroupForm && (
+                  <CreateGroupForm onClose={() => setShowGroupForm(false)} onCreated={() => { setShowGroupForm(false); refetchAccounts(); }} />
+                )}
+
                 {showCreateForm && (
                   <div className="mb-6 p-4 rounded-xl border-2 border-primary/20 bg-primary/5">
                     <h3 className="font-semibold mb-3">{t('admin.students_new_section')}</h3>
@@ -675,8 +641,27 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
+                {studentCount > 0 && (
+                  <div className="flex justify-end mb-3">
+                    <SetCreditsButton count={studentCount} onDone={refetchAccounts} />
+                  </div>
+                )}
+
                 <div className="space-y-3">
-                  {studentAccounts?.map(account => (
+                  {groupAccounts(studentAccounts ?? []).map(group => (
+                  <section key={group.name ?? ''} className="space-y-3 pb-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-semibold">
+                      {group.name ?? t('admin.group_none')} <span className="text-sm font-normal text-muted-foreground">({group.accounts.length})</span>
+                    </h3>
+                    <div className="flex gap-2">
+                      {group.name !== null && (
+                        <SetCreditsButton groupName={group.name} count={group.accounts.length} onDone={refetchAccounts} />
+                      )}
+                      <LoginCardsButton group={group} />
+                    </div>
+                  </div>
+                  {group.accounts.map(account => (
                     <div key={account.id} className="flex items-center justify-between p-4 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">
                       <div className="flex items-center gap-4">
                         <div className="flex items-center gap-3">
@@ -775,13 +760,15 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                   ))}
-                  {(!studentAccounts || studentAccounts.length === 0) && !showCreateForm && (
+                  </section>
+                  ))}
+                  {(!studentAccounts || studentAccounts.length === 0) && !showCreateForm && !showGroupForm && (
                     <div className="p-12 text-center text-muted-foreground">
                       <UserPlus className="w-12 h-12 mx-auto mb-4 opacity-30" />
                       <p className="text-lg font-medium mb-2">{t('admin.students_empty')}</p>
                       <p className="text-sm mb-4">{t('admin.students_empty_desc')}</p>
-                      <Button onClick={() => setShowCreateForm(true)}>
-                        <UserPlus className="w-4 h-4 mr-2" /> {t('admin.students_create_first')}
+                      <Button onClick={() => setShowGroupForm(true)}>
+                        <Users className="w-4 h-4 mr-2" /> {t('admin.group_create_btn')}
                       </Button>
                     </div>
                   )}
@@ -793,7 +780,7 @@ export default function AdminDashboard() {
           <TabsContent value="programs">
             <Dialog open={newProgramOpen} onOpenChange={(open) => {
               setNewProgramOpen(open);
-              if (!open) { setNewProgramFilename(''); setNewProgramContent(''); }
+              if (!open) { setNewProgramFilename(''); setNewProgramContent(''); setNewProgramTeacherOnly(false); }
             }}>
               <DialogContent className="max-w-2xl">
                 <DialogHeader>
@@ -821,6 +808,13 @@ export default function AdminDashboard() {
                       value={newProgramContent}
                       onChange={e => setNewProgramContent(e.target.value)}
                     />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Switch id="prog-teacher-only" checked={newProgramTeacherOnly} onCheckedChange={setNewProgramTeacherOnly} />
+                    <div>
+                      <Label htmlFor="prog-teacher-only">{t('admin.programs_teacher_only')}</Label>
+                      <p className="text-xs text-muted-foreground">{t('admin.programs_teacher_only_hint')}</p>
+                    </div>
                   </div>
                 </div>
                 <DialogFooter>
@@ -892,46 +886,13 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <div className="relative">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-primary border-primary/30 hover:bg-primary/10"
-                              onClick={() => setAssigningProgram(assigningProgram === program.id ? null : program.id)}
-                            >
-                              {t('admin.programs_assign')} <ChevronDown className="w-3 h-3 ml-1" />
-                            </Button>
-                            {assigningProgram === program.id && (
-                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[180px] overflow-hidden">
-                                {studentAccounts && studentAccounts.length > 0 ? (
-                                  <>
-                                    <button
-                                      className="w-full text-left px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/10 transition-colors flex items-center gap-2 border-b border-border"
-                                      disabled={assigningAll === program.id}
-                                      onClick={() => handleAssignAll(program.id)}
-                                    >
-                                      <Users className="w-4 h-4" />
-                                      {assigningAll === program.id ? t('ui.assigning') : t('ui.all_students', { count: studentAccounts.length })}
-                                    </button>
-                                    {studentAccounts.map(account => (
-                                      <button
-                                        key={account.id}
-                                        className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
-                                        onClick={() => handleAssignProgram(program.id, account.id, account.displayName)}
-                                      >
-                                        <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
-                                          {account.displayName[0]?.toUpperCase()}
-                                        </span>
-                                        {account.displayName}
-                                      </button>
-                                    ))}
-                                  </>
-                                ) : (
-                                  <div className="px-4 py-3 text-xs text-muted-foreground">{t('admin.programs_no_students')}</div>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <label className="flex items-center gap-2 mr-2 text-xs text-muted-foreground cursor-pointer" title={t('admin.programs_teacher_only_hint')}>
+                            <Switch checked={program.teacherOnly} onCheckedChange={checked => handleTeacherOnly(program, checked)} />
+                            {t('admin.programs_teacher_only')}
+                          </label>
+                          {!program.teacherOnly && (
+                            <AssignMenu kind="programs" id={program.id} accounts={studentAccounts ?? []} />
+                          )}
 
                           <Button
                             size="sm"
@@ -1042,36 +1003,7 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0 ml-4">
-                          <div className="relative">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-primary border-primary/30 hover:bg-primary/10"
-                              onClick={() => setAssigningPrompt(assigningPrompt === prompt.id ? null : prompt.id)}
-                            >
-                              {t('admin.programs_assign')} <ChevronDown className="w-3 h-3 ml-1" />
-                            </Button>
-                            {assigningPrompt === prompt.id && (
-                              <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-lg min-w-[180px] overflow-hidden">
-                                {studentAccounts && studentAccounts.length > 0 ? (
-                                  studentAccounts.map(account => (
-                                    <button
-                                      key={account.id}
-                                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
-                                      onClick={() => handleAssignPrompt(prompt.id, account.id, account.displayName)}
-                                    >
-                                      <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">
-                                        {account.displayName[0]?.toUpperCase()}
-                                      </span>
-                                      {account.displayName}
-                                    </button>
-                                  ))
-                                ) : (
-                                  <div className="px-4 py-3 text-xs text-muted-foreground">{t('admin.programs_no_students')}</div>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <AssignMenu kind="prompts" id={prompt.id} accounts={studentAccounts ?? []} />
 
                           {deletePromptConfirm === prompt.id ? (
                             <div className="flex items-center gap-2">
@@ -1100,22 +1032,6 @@ export default function AdminDashboard() {
 
           <TabsContent value="cheatsheets">
             <CheatSheetsTab />
-          </TabsContent>
-
-          <TabsContent value="my-workspace">
-            <Card className="shadow-md max-w-xl">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FileCode className="w-5 h-5" /> {t('admin.demo_title')}
-                </CardTitle>
-                <CardDescription>{t('admin.demo_desc')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button onClick={() => setLocation('/admin/demo-workspace')}>
-                  <FileCode className="w-4 h-4 mr-2" /> {t('admin.demo_launch_btn')}
-                </Button>
-              </CardContent>
-            </Card>
           </TabsContent>
 
           <TabsContent value="settings">

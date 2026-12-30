@@ -25,6 +25,8 @@ export const usersTable = pgTable("users", {
 export const studentAccountsTable = pgTable("student_accounts", {
   id: varchar("id").primaryKey(),
   displayName: varchar("display_name").notNull(),
+  // Accounts created together share a group name. Null for accounts created one by one.
+  groupName: varchar("group_name"),
   pinHash: varchar("pin_hash").notNull(),
   pinPlain: varchar("pin_plain").notNull(),
   isPaused: boolean("is_paused").notNull().default(false),

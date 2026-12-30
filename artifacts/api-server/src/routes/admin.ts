@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { PYLEARN_LIBRARY_REFERENCE } from "../lib/pylearn-ref";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
@@ -7,7 +7,6 @@ import { createSession, SESSION_TTL, STUDENT_SESSION_COOKIE, type SessionData } 
 
 const IS_LOCAL_AUTH = process.env.LOCAL_AUTH === "true";
 const IS_SECURE = process.env.NODE_ENV === "production" && !IS_LOCAL_AUTH;
-const TEACHER_DEMO_ID = "teacher-demo";
 const TEACHER_DEMO_NAME = "Lehrkraft";
 import * as fs from "fs";
 import * as path from "path";
@@ -19,12 +18,17 @@ import {
   UpdateAiConfigBody,
   UpdateAiConfigResponse,
   CreateStudentAccountBody,
+  CreateStudentGroupBody,
   ListStudentAccountsResponse,
   ToggleStudentPauseBody,
+  SetStudentCreditsBody,
+  UpdateStudentCreditsBody,
 } from "@workspace/api-zod";
 import { onlineUsers } from "../lib/wsState";
 import { closeUserConnections, broadcastToStudents } from "../lib/websocket";
 import { requireAdmin } from "../middlewares/requireAdmin";
+import { syncTeacherLibrary, TEACHER_DEMO_ID } from "../lib/teacher-library";
+import { generateLoginNames } from "../lib/login-names";
 
 const router: IRouter = Router();
 
@@ -127,6 +131,60 @@ router.post("/admin/students", async (req, res): Promise<void> => {
   });
 });
 
+router.post("/admin/student-groups", async (req, res): Promise<void> => {
+  if (!(await requireAdmin(req, res))) return;
+
+  const parsed = CreateStudentGroupBody.safeParse(req.body);
+  const groupName = parsed.success ? parsed.data.name.trim() : "";
+  // The generated schema does not check for whole numbers.
+  if (!parsed.success || !groupName || !Number.isInteger(parsed.data.count) || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: parsed.success ? "name and whole numbers are required" : parsed.error.message });
+    return;
+  }
+
+  // Hash before the transaction: it is slow and must not hold the lock.
+  // One at a time, so running programs are not starved of CPU.
+  const credentials: { id: string; pin: string; pinHash: string }[] = [];
+  for (let i = 0; i < parsed.data.count; i++) {
+    const pin = generatePin();
+    credentials.push({ id: crypto.randomUUID(), pin, pinHash: await bcrypt.hash(pin, 10) });
+  }
+
+  const created = await db.transaction(async (tx) => {
+    // Overlapping requests (double click, two tabs) must not create the group twice.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('student-groups'))`);
+    const existing = await tx
+      .select({ displayName: studentAccountsTable.displayName, groupName: studentAccountsTable.groupName })
+      .from(studentAccountsTable);
+    if (existing.some((a) => a.groupName?.toLowerCase() === groupName.toLowerCase())) return null;
+
+    const names = generateLoginNames(parsed.data.count, existing.map((a) => a.displayName));
+    const accounts = credentials.map((c, i) => ({ ...c, displayName: names[i] }));
+
+    await tx.insert(usersTable).values(
+      accounts.map((a) => ({ id: a.id, firstName: a.displayName, role: "student" })),
+    );
+    const rows = await tx.insert(studentAccountsTable).values(
+      accounts.map((a) => ({
+        id: a.id,
+        displayName: a.displayName,
+        groupName,
+        pinHash: a.pinHash,
+        pinPlain: a.pin,
+        aiCredits: parsed.data.aiCredits,
+        createdByAdminId: req.user!.id,
+      })),
+    ).returning();
+    return rows.map((r) => ({ id: r.id, displayName: r.displayName, pin: r.pinPlain, createdAt: r.createdAt }));
+  });
+
+  if (!created) {
+    res.status(409).json({ error: "A group with this name already exists" });
+    return;
+  }
+  res.status(201).json({ name: groupName, students: created });
+});
+
 router.get("/admin/students", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
@@ -142,6 +200,7 @@ router.get("/admin/students", async (req, res): Promise<void> => {
   const result = accounts.map((a) => ({
     id: a.id,
     displayName: a.displayName,
+    groupName: a.groupName,
     pin: a.pinPlain,
     isPaused: a.isPaused,
     aiCredits: a.aiCredits,
@@ -238,16 +297,48 @@ router.delete("/admin/students/:id", async (req, res): Promise<void> => {
   res.json({ success: true });
 });
 
+router.patch("/admin/student-credits", async (req, res): Promise<void> => {
+  if (!(await requireAdmin(req, res))) return;
+
+  const parsed = SetStudentCreditsBody.safeParse(req.body);
+  if (!parsed.success || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: "scope and a whole number of credits from 0 to 100 are required" });
+    return;
+  }
+  const { scope, groupName, aiCredits } = parsed.data;
+  if (scope === "group" && !groupName) {
+    res.status(400).json({ error: "groupName is required for a group" });
+    return;
+  }
+
+  // One statement, so either every account gets the new value or none does.
+  const isStudent = ne(studentAccountsTable.id, TEACHER_DEMO_ID);
+  const updated = await db
+    .update(studentAccountsTable)
+    .set({ aiCredits })
+    .where(scope === "group" ? and(isStudent, eq(studentAccountsTable.groupName, groupName!)) : isStudent)
+    .returning({ id: studentAccountsTable.id });
+
+  if (updated.length === 0) {
+    res.status(404).json({ error: "No student accounts found" });
+    return;
+  }
+
+  // Students with no credits left have a locked chat input until they reload the number.
+  broadcastToStudents({ type: "credits-changed" });
+  res.json({ updated: updated.length, aiCredits });
+});
+
 router.patch("/admin/students/:id/credits", async (req, res): Promise<void> => {
   if (!(await requireAdmin(req, res))) return;
 
   const studentId = req.params.id;
-  const { aiCredits } = req.body;
-
-  if (typeof aiCredits !== "number" || aiCredits < 0) {
-    res.status(400).json({ error: "aiCredits must be a non-negative number" });
+  const parsed = UpdateStudentCreditsBody.safeParse(req.body);
+  if (!parsed.success || !Number.isInteger(parsed.data.aiCredits)) {
+    res.status(400).json({ error: "aiCredits must be a whole number from 0 to 100" });
     return;
   }
+  const { aiCredits } = parsed.data;
 
   const [account] = await db
     .select()
@@ -264,6 +355,7 @@ router.patch("/admin/students/:id/credits", async (req, res): Promise<void> => {
     .set({ aiCredits })
     .where(eq(studentAccountsTable.id, studentId));
 
+  broadcastToStudents({ type: "credits-changed" });
   res.json({ id: studentId, aiCredits });
 });
 
@@ -414,7 +506,15 @@ router.post("/admin/demo-workspace/setup", async (req, res): Promise<void> => {
     });
   }
 
-  // Seed a starter file if none exists
+  // Bring in every library program and prompt. If this fails, the workspace still
+  // opens with the files it already has.
+  try {
+    await syncTeacherLibrary();
+  } catch (err) {
+    console.error("[teacher-workspace] library sync failed:", err);
+  }
+
+  // Seed a starter file if the library is empty
   const existingFiles = await db.select().from(filesTable).where(eq(filesTable.userId, TEACHER_DEMO_ID));
   if (existingFiles.length === 0) {
     await db.insert(filesTable).values({

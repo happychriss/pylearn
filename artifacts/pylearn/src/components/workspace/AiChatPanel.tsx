@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useChatStream } from '@/hooks/use-chat-stream';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
 import { Send, Bot, User, Sparkles, Plus } from 'lucide-react';
 import { ScrollArea } from '../ui/scroll-area';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -19,7 +19,16 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
   const [input, setInput] = useState('');
   const { messages, sendMessage, isStreaming, clearMessages } = useChatStream();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Grow with the text, so an assigned prompt can be read and changed as a whole.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 4, 200)}px`;
+  }, [input]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -32,10 +41,11 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
     if (initialPrompt) {
       setInput(initialPrompt);
       onPromptConsumed?.();
+      inputRef.current?.focus();
     }
   }, [initialPrompt, onPromptConsumed]);
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!input.trim() || isStreaming) return;
 
@@ -45,8 +55,9 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
     }
 
     setErrorMsg(null);
-    sendMessage(input);
     setInput('');
+    // The server charges the credit while answering, so refresh the display afterwards.
+    await sendMessage(input);
     onCreditUsed?.();
   };
 
@@ -148,18 +159,21 @@ export function AiChatPanel({ credits, onCreditUsed, initialPrompt, onPromptCons
       {/* Input */}
       <div className="p-4 bg-card border-t border-border">
         <form onSubmit={handleSend} className="relative flex items-center max-w-3xl mx-auto">
-          <Input
+          <Textarea
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={e => setInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) handleSend(e); }}
             placeholder={noCredits ? t('ai_chat.placeholder_no_credits') : t('ai_chat.placeholder')}
-            className="pr-14 rounded-xl border-2 focus-visible:ring-primary/20 text-base py-6"
+            className="pr-14 rounded-xl border-2 focus-visible:ring-primary/20 text-base py-3 min-h-0 resize-none"
             disabled={isStreaming || noCredits}
           />
           <Button
             size="icon"
             type="submit"
             disabled={!input.trim() || isStreaming || noCredits}
-            className="absolute right-2 w-10 h-10 rounded-lg bg-primary hover:bg-primary/90"
+            className="absolute right-2 bottom-1.5 w-10 h-10 rounded-lg bg-primary hover:bg-primary/90"
           >
             <Send className="w-5 h-5" />
           </Button>

@@ -95,6 +95,13 @@ export interface ProjectFile {
   updatedAt: string;
 }
 
+export interface LibraryFile {
+  /** Only for the teacher to show, cannot be assigned to students */
+  teacherOnly: boolean;
+  filename: string;
+  content: string;
+}
+
 export interface CreateFileBody {
   filename: string;
   content?: string;
@@ -249,9 +256,35 @@ export interface CreatedStudentResponse {
   createdAt: string;
 }
 
+export interface CreateStudentGroupBody {
+  /**
+   * @minLength 1
+   * @maxLength 60
+   */
+  name: string;
+  /**
+   * @minimum 1
+   * @maximum 40
+   */
+  count: number;
+  /**
+   * AI credits each account starts with
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits?: number;
+}
+
+export interface CreatedStudentGroupResponse {
+  name: string;
+  students: CreatedStudentResponse[];
+}
+
 export interface StudentAccountInfo {
   id: string;
   displayName: string;
+  /** @nullable */
+  groupName?: string | null;
   pin: string;
   isPaused: boolean;
   aiCredits: number;
@@ -314,7 +347,37 @@ export interface AssignToStudentBody {
 }
 
 export interface UpdateStudentCreditsBody {
-  /** @minimum 0 */
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits: number;
+}
+
+export type SetStudentCreditsBodyScope =
+  (typeof SetStudentCreditsBodyScope)[keyof typeof SetStudentCreditsBodyScope];
+
+export const SetStudentCreditsBodyScope = {
+  all: "all",
+  group: "group",
+} as const;
+
+export interface SetStudentCreditsBody {
+  scope: SetStudentCreditsBodyScope;
+  /**
+   * Required when scope is group
+   * @minLength 1
+   */
+  groupName?: string;
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  aiCredits: number;
+}
+
+export interface SetStudentCreditsResponse {
+  updated: number;
   aiCredits: number;
 }
 
@@ -368,6 +431,10 @@ export type RejectSuggestion200 = {
 
 export type DeleteStudentAccount200 = {
   success: boolean;
+};
+
+export type CreateStudentGroup409 = {
+  error: string;
 };
 
 export type DeletePromptTemplate200 = {

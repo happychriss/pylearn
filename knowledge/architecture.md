@@ -69,22 +69,25 @@ Build: `pnpm -r run build` — compiles all libs then artifacts. `api-server` bu
 
 ---
 
-## Teacher Demo Workspace
+## Teacher Workspace
 
-The admin panel has a **"My Workspace"** tab (7th tab) that gives the teacher a full student coding experience for demos.
+The highlighted **"Teacher Workspace"** button at the end of the admin menu bar opens a full student coding experience for the teacher. It is a link to another page, not a tab.
 
 **Flow:**
-1. Teacher clicks "Open Demo Workspace" in the My Workspace tab
-2. Browser calls `POST /api/admin/demo-workspace/setup` (admin session) — idempotent: creates the `teacher-demo` student account once, then issues a fresh `sid_student` session cookie on every call
-3. Frontend navigates to `/admin/demo-workspace` → `TeacherDemoWorkspace` page
-4. After setup completes, renders `StudentWorkspace` with `isTeacherDemo=true` — full student UI, identical to what kids see
-5. "← Dashboard" button in the header navigates back to `/admin`
+1. The button navigates to `/admin/demo-workspace` → `TeacherDemoWorkspace` page
+2. The page calls `POST /api/admin/demo-workspace/setup` (admin session) — idempotent: creates the `teacher-demo` student account once, then issues a fresh `sid_student` session cookie on every call
+3. After setup completes, renders `StudentWorkspace` with `isTeacherDemo=true` — full student UI, identical to what kids see
+4. "← Dashboard" button in the header navigates back to `/admin`
 
 **The `teacher-demo` account:**
 - Fixed id: `teacher-demo`, display name: `Teacher`, role: `student`
 - 999 AI credits (effectively unlimited for demos)
-- Appears in the Students tab and program-assign dropdowns — teacher can assign demo programs to themselves
-- Starter file: `demo.py`
+- Appears in the Students tab, but not in the assign menu (it gets the library by itself)
+- Starter file: `demo.py`, only if the library is empty
+
+**Library in the teacher workspace:** every setup call runs `syncTeacherLibrary()` (`lib/teacher-library.ts`, rules in `lib/library-sync.ts`), which copies all library programs and prompts into the account's files. The table `teacher_library_copies` remembers the library text each copy came from. Copies that still have that text follow library updates and deletions; copies the teacher edited or renamed and files the teacher created are never changed. A failed sync is logged and the workspace opens anyway. The sidebar groups the files (own, to show, library; "to show" means `teacher_only` library programs and files with a `zeigen_`/`show_` prefix that are not in the library), has a search field for file names (all typed words must occur; case, umlauts and `_` do not matter) and offers "reset to the original" for changed library files (`/teacher-workspace/*` endpoints, only for the `teacher-demo` account).
+
+**Hiding the file list:** a header button removes the sidebar (files, prompts, images) while the teacher shares the screen. The setting and the last open file are kept in `localStorage`, so a reload neither shows the list nor opens another program. Students do not have the button.
 
 **Session type switching:** `TeacherDemoWorkspace` calls `setSessionType('admin')` for the setup fetch, then `StudentWorkspace` calls `setSessionType('student')` — all subsequent API calls use the `sid_student` cookie and operate as the `teacher-demo` user. `setSessionType` now also notifies the WebSocket layer (`onSessionTypeChange`), which drops and reopens the socket so it **re-authenticates as the new identity** (the socket previously stayed authenticated as the original `admin` connection). The drop is deferred to a macrotask so it never runs during React render.
 
@@ -191,21 +194,35 @@ A zero-dependency, lightweight i18n layer — no external library.
 
 ---
 
+## Student Groups & Login Cards
+
+`POST /api/admin/student-groups` (`name`, `count` 1–40, `aiCredits` 0–100, default 10) creates all accounts of a group in one transaction, with generated login names (`lib/login-names.ts`: simple lowercase German nouns, one syllable first, no umlauts, unique across all accounts) and PINs. An advisory lock plus a case-insensitive name check (409) keeps a double click from creating the group twice.
+
+A group is only the nullable column `student_accounts.group_name`; there is no group table. Accounts created one by one have `null` and appear under "Without a group".
+
+The PDF is built in the browser (`pylearn/src/lib/login-cards-pdf.ts`, `pdf-lib`, loaded on demand): 15 cards per A4 page with address, name and PIN, then the teacher's list with an empty column for the real name. **Real names are written on paper only and never stored.** The address on the cards is the host the teacher has open (`window.location.host`), so print them from the production site. The German UI and the cards call the PIN "Geheimcode".
+
+Programs and prompts are assigned through the same `components/admin/AssignMenu.tsx`: whole class, one group or one student. Prompts are stored as `.prompt` files; they never open in the editor and do not count as a student's first program.
+
+**AI credits for many accounts:** `PATCH /api/admin/student-credits` (`scope` `group` or `all`, `aiCredits` 0–100) sets the same number for a whole group or the whole class in one statement, never for the `teacher-demo` account. It sets, it does not add, so repeated clicks cannot pile up credits. The 0–100 range also applies to the single-student endpoint. Both send `credits-changed` over the WebSocket, so a chat input that was locked at 0 credits opens again without a reload.
+
+---
+
 ## Program Templates & Assignment
 
-Teachers manage reusable starter programs in the admin **Programs** menu. These are rows in `programTemplatesTable` (`lib/db/src/schema/programs.ts`), CRUD'd via `routes/programs.ts` (`GET/POST/PUT/DELETE /api/admin/programs`).
+Teachers manage reusable starter programs in the admin **Programs** menu. These are rows in `programTemplatesTable` (`lib/db/src/schema/programs.ts`), CRUD'd via `routes/programs.ts` (`GET/POST/PUT/DELETE /api/admin/programs`). A program with `teacher_only` set is for the teacher to show: it appears under "To show" in the teacher workspace, the assign endpoint refuses it with 403, and it is never used as a starter program. Setting the mark does not take away copies students already have.
 
 **Assignment is a snapshot copy, not a live link.** When a program is given to a student, its `content` is copied **by value** into a new `filesTable` row for that student. There is **no foreign key** from the student's file back to the template — once copied, the two are fully independent:
 
 - Editing a template later in the Programs library does **not** change any already-assigned student file.
 - A student editing their copy does **not** affect the template or any other student's copy.
-- Re-assigning the same template inserts **another** file row (it does not update an existing one — a student can end up with a duplicate-named file).
+- Re-assigning a program is safe: a student who already has a file with that name is skipped (`assignFileOnce`), so their edits are never overwritten and no duplicate appears.
 
 This is intentional/confirmed behaviour (verified 2026-06-13), not an oversight. A "live template" model (resolve content by template id at read-time, copy-on-write on edit) would be a larger change — not currently implemented.
 
 **Two ways content reaches a student:**
 
-1. **Explicit assign** — `POST /api/admin/programs/:id/assign` (teacher clicks "Assign" in `AdminDashboard.tsx` → `handleAssignProgram`). Inserts a `filesTable` row with the template's `filename` + `content`.
+1. **Explicit assign** — `POST /api/admin/programs/:id/assign`, one request per student. In `AssignMenu.tsx` the teacher picks the whole class, a group or one student. A student who already has a file with that name keeps their own version. Inserts a `filesTable` row with the template's `filename` + `content`.
 2. **Default program on first login** — handled in `routes/auth.ts`:
    - On **teacher/admin login** (`upsertUser`, the shared chokepoint for local + Google OAuth + mobile auth), `ensureDefaultProgram()` seeds `hello_world.py` only if the Programs library is **empty**. A library with its own programs is left alone.
    - On a **student's first login** (`/auth/student-login`, when the student has zero files), `findStarterProgram()` picks their first file: `hello_world.py` if the library has it, otherwise the first program by filename (so `01_...py` in a numbered course).

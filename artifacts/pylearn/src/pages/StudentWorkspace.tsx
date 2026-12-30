@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@workspace/auth-web';
 import { setSessionType } from '@/lib/session-type';
 
@@ -11,10 +12,10 @@ import { AiChatPanel } from '@/components/workspace/AiChatPanel';
 import { AiPrivacyCheck } from '@/components/workspace/AiPrivacyCheck';
 import { Terminal } from '@/components/workspace/Terminal';
 import { OutputPanel } from '@/components/workspace/OutputPanel';
-import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
+import { useListFiles, useUpdateFile, useCreateHelpRequest, useGetMyProfile, useGetStudentAiConfig, useListActiveCheatSheets, useGetTeacherLibrary, useResetTeacherFile, getGetTeacherLibraryQueryKey, type ProjectFile, getGetMyProfileQueryKey, getListFilesQueryKey, getGetStudentAiConfigQueryKey, getListActiveCheatSheetsQueryKey } from '@workspace/api-client-react';
 import { useWorkspaceStore } from '@/store/workspace';
 import { Button } from '@/components/ui/button';
-import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2 } from 'lucide-react';
+import { Play, Square, Save, Maximize2, Minimize2, ChevronDown, ChevronUp, Hand, MessageSquare, Code, Monitor, Terminal as TerminalIcon, LogOut, Wifi, WifiOff, Info, ArrowLeft, Undo2, Redo2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import { usePtySession } from '@/hooks/use-pty-session';
 import { useWebSocket } from '@/hooks/use-websocket';
@@ -23,10 +24,22 @@ import { useDisplayEvents } from '@/hooks/use-display-events';
 import { isAiMode, useDailyAiPrivacyCheck } from '@/hooks/use-daily-ai-privacy-check';
 import { toast } from '@/hooks/use-toast';
 import { APP_VERSION } from '@/lib/version';
+import { Logo } from '@/components/Logo';
 import { useTranslation } from '@/lib/i18n';
 import type { Terminal as XTerm } from '@xterm/xterm';
 
 type FullscreenPanel = 'code' | null;
+
+// Teacher workspace: survives a reload, so the file names do not flash up on the projector.
+const FILES_HIDDEN_KEY = 'pylearn-teacher-files-hidden';
+const LAST_FILE_KEY = 'pylearn-teacher-last-file';
+
+function readStorage(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeStorage(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* storage blocked: only lasts until reload */ }
+}
 
 // Shared panel header style — gradient from deep teal to primary
 const PANEL_HEADER = 'flex items-center justify-between px-3 py-2 shrink-0 bg-gradient-to-r from-[hsl(185_65%_28%)] to-primary text-primary-foreground';
@@ -41,6 +54,9 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const { data: files } = useListFiles({}, { query: { queryKey: getListFilesQueryKey({}), enabled: isAuthenticated, refetchInterval: 5000 } });
   const { data: aiConfig, refetch: refetchAiConfig } = useGetStudentAiConfig({ query: { queryKey: getGetStudentAiConfigQueryKey(), enabled: isAuthenticated, refetchInterval: 10000 } });
   const { data: activeSheets = [], refetch: refetchSheets } = useListActiveCheatSheets({ query: { queryKey: getListActiveCheatSheetsQueryKey(), enabled: isAuthenticated, refetchInterval: 60000, staleTime: 0, refetchIntervalInBackground: true } });
+  const { data: library } = useGetTeacherLibrary({ query: { queryKey: getGetTeacherLibraryQueryKey(), enabled: isAuthenticated && !!isTeacherDemo } });
+  const resetFile = useResetTeacherFile();
+  const queryClient = useQueryClient();
   const updateFile = useUpdateFile();
   const helpReq = useCreateHelpRequest();
 
@@ -85,6 +101,11 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   const [consoleHasOutput, setConsoleHasOutput] = useState(false);
   const [fullscreenPanel, setFullscreenPanel] = useState<FullscreenPanel>(null);
   const [isPresenting, setIsPresenting] = useState(false);
+  const [filesHidden, setFilesHidden] = useState(() => !!isTeacherDemo && readStorage(FILES_HIDDEN_KEY) === '1');
+  const toggleFiles = () => {
+    writeStorage(FILES_HIDDEN_KEY, filesHidden ? '0' : '1');
+    setFilesHidden(!filesHidden);
+  };
   const [aiPanelWidth, setAiPanelWidth] = useState(320);
   const aiResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const { emit, on, onConnect, status: wsStatus } = useWebSocket('/api/ws');
@@ -100,6 +121,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   // fileId + content stashed in refs so the autosave closure always reads the latest values
   const autosaveFileId = useRef<number | null>(null);
   const autosaveContent = useRef<string>('');
+  const lastSaveRef = useRef<Promise<unknown>>(Promise.resolve());
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   // Track browser fullscreen state (ESC key or other exit paths)
@@ -124,10 +146,19 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
   // the next refetch lists it.
   const initialFileOpened = useRef(false);
   useEffect(() => {
-    if (initialFileOpened.current || !files?.length) return;
+    // Assigned prompts are stored as files too, but they belong to the chat, not the editor.
+    const programs = files?.filter(f => !f.filename.endsWith('.prompt'));
+    if (initialFileOpened.current || !programs?.length) return;
     initialFileOpened.current = true;
-    if (!files.some(f => f.id === activeFileId)) setActiveFile(files[0].id);
-  }, [files, activeFileId, setActiveFile]);
+    if (programs.some(f => f.id === activeFileId)) return;
+    const last = isTeacherDemo ? Number(readStorage(LAST_FILE_KEY)) : 0;
+    setActiveFile((programs.find(f => f.id === last) ?? programs[0]).id);
+  }, [files, activeFileId, setActiveFile, isTeacherDemo]);
+
+  // After a reload the teacher continues with the same program, not with another one.
+  useEffect(() => {
+    if (isTeacherDemo && activeFileId !== null) writeStorage(LAST_FILE_KEY, String(activeFileId));
+  }, [isTeacherDemo, activeFileId]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -169,13 +200,14 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         updateUnsavedContent(targetFileId, msg.content as string);
       }
     });
+    const offCredits = on('credits-changed', () => refetchProfile());
     const off5 = on('ai-mode-changed', (msg: Record<string, unknown>) => setPendingModeChange((msg.mode as string) || 'updated'));
     const off6 = on('cheatsheet-updated', () => refetchSheets());
     const off7 = on('session-terminated', (msg: Record<string, unknown>) => {
       setSessionTerminatedReason((msg.reason as string) || 'kicked');
     });
-    return () => { off1(); off2(); off3(); off4(); off5(); off6(); off7(); };
-  }, [on, user?.id, updateUnsavedContent, refetchSheets]);
+    return () => { off1(); off2(); off3(); off4(); off5(); off6(); off7(); offCredits(); };
+  }, [on, user?.id, updateUnsavedContent, refetchSheets, refetchProfile]);
 
   // Clean up timers on unmount
   useEffect(() => {
@@ -246,9 +278,26 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
     window.addEventListener('mouseup', onUp);
   };
 
+  /** Teacher workspace: put the library text back into one file. */
+  const handleResetFile = async (file: ProjectFile) => {
+    try {
+      // A pending or running autosave of this file must not bring the old text back.
+      if (autosaveFileId.current === file.id && autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      await lastSaveRef.current;
+      const updated = await resetFile.mutateAsync({ id: file.id });
+      await queryClient.cancelQueries({ queryKey: getListFilesQueryKey({}) });
+      queryClient.setQueryData<ProjectFile[]>(getListFilesQueryKey({}), old => old?.map(f => f.id === file.id ? updated : f));
+      updateOpenFileContent(file.id, updated.content);
+      clearUnsavedContent(file.id);
+      toast({ title: t('sidebar.reset_done'), description: file.filename });
+    } catch {
+      toast({ title: t('ui.error'), description: t('sidebar.reset_error'), variant: 'destructive' });
+    }
+  };
+
   const triggerSave = (fileId: number, content: string, showToast = false) => {
     setSaveStatus('saving');
-    updateFile.mutate({ id: fileId, data: { content } }, {
+    lastSaveRef.current = updateFile.mutateAsync({ id: fileId, data: { content } }, {
       onSuccess: () => {
         // Update openFiles cache BEFORE clearing unsaved changes so EditorPanel
         // doesn't fall back to the stale TanStack Query cache content on re-render.
@@ -260,7 +309,7 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
         if (showToast) toast({ title: t('ui.saved'), description: t('ui.file_saved') });
       },
       onError: () => setSaveStatus('idle'),
-    });
+    }).catch(() => {});
   };
 
   const handleSave = () => {
@@ -438,7 +487,15 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
               <ArrowLeft className="w-4 h-4 mr-1" /> {t('ui.dashboard')}
             </Button>
           )}
+          {isTeacherDemo && (
+            <Button variant="outline" size="sm" onClick={toggleFiles} title={t('workspace.files_toggle_hint')} className="rounded-xl shrink-0">
+              {filesHidden
+                ? <><PanelLeftOpen className="w-4 h-4" /> {t(isChatMode ? 'workspace.show_prompts' : 'workspace.show_files')}</>
+                : <><PanelLeftClose className="w-4 h-4" /> {t(isChatMode ? 'workspace.hide_prompts' : 'workspace.hide_files')}</>}
+            </Button>
+          )}
           <div className="flex items-center gap-2">
+            <Logo className="w-7 h-7 text-primary" />
             <div className="font-display font-bold text-lg text-primary tracking-tight">PyLearn</div>
             <span className="text-[10px] text-muted-foreground font-mono">{APP_VERSION}</span>
           </div>
@@ -521,14 +578,20 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
           /* ── Chat Mode Layout ── */
           <div className="flex-1 overflow-hidden">
             <PanelGroup direction="horizontal">
-              <Panel defaultSize={15} minSize={10} maxSize={25}>
-                <Sidebar
-                  aiMode="chat"
-                  onPromptSelect={(content) => setPendingPrompt(content)}
-                />
-              </Panel>
-              <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
-              <Panel defaultSize={85}>
+              {!filesHidden && (
+                <Panel id="prompts-panel" order={1} defaultSize={15} minSize={10} maxSize={25}>
+                  <Sidebar
+                    aiMode="chat"
+                    library={isTeacherDemo ? library : undefined}
+                    onResetFile={handleResetFile}
+                    onPromptSelect={(content) => setPendingPrompt(content)}
+                  />
+                </Panel>
+              )}
+              {!filesHidden && (
+                <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
+              )}
+              <Panel id="chat-panel" order={2} defaultSize={filesHidden ? 100 : 85}>
                 <AiChatPanel
                   credits={aiCredits ?? 0}
                   onCreditUsed={() => refetchProfile()}
@@ -544,16 +607,24 @@ export default function StudentWorkspace({ isTeacherDemo }: { isTeacherDemo?: bo
             <div className="flex-1 overflow-hidden">
               <PanelGroup direction="horizontal">
                 {/* Sidebar */}
-                <Panel defaultSize={18} minSize={10} maxSize={25}>
-                  <div className="h-full rounded-xl overflow-hidden shadow-sm">
-                    <Sidebar onFileSelect={() => {}} aiMode={aiConfig?.mode} />
-                  </div>
-                </Panel>
-
-                <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
+                {!filesHidden && (
+                  <Panel id="files-panel" order={1} defaultSize={18} minSize={10} maxSize={25}>
+                    <div className="h-full rounded-xl overflow-hidden shadow-sm">
+                      <Sidebar
+                        onFileSelect={() => {}}
+                        aiMode={aiConfig?.mode}
+                        library={isTeacherDemo ? library : undefined}
+                        onResetFile={handleResetFile}
+                      />
+                    </div>
+                  </Panel>
+                )}
+                {!filesHidden && (
+                  <PanelResizeHandle className="w-2 bg-transparent hover:bg-primary/20 transition-colors rounded-full" />
+                )}
 
                 {/* Main: Code | Output split */}
-                <Panel defaultSize={82}>
+                <Panel id="main-panel" order={2} defaultSize={filesHidden ? 100 : 82}>
                   <PanelGroup direction="horizontal">
 
                     {/* Code Editor — hidden when code is fullscreened */}

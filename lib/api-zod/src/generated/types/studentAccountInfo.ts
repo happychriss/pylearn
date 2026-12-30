@@ -9,6 +9,8 @@
 export interface StudentAccountInfo {
   id: string;
   displayName: string;
+  /** @nullable */
+  groupName?: string | null;
   pin: string;
   isPaused: boolean;
   aiCredits: number;

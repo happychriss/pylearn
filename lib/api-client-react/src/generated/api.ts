@@ -29,6 +29,9 @@ import type {
   CreateHelpRequestBody,
   CreatePromptTemplateBody,
   CreateStudentBody,
+  CreateStudentGroup409,
+  CreateStudentGroupBody,
+  CreatedStudentGroupResponse,
   CreatedStudentResponse,
   DeleteCheatSheet200,
   DeletePromptTemplate200,
@@ -37,6 +40,7 @@ import type {
   HandleBrowserLoginCallbackParams,
   HealthStatus,
   HelpRequest,
+  LibraryFile,
   ListFilesParams,
   LogoutSuccess,
   MobileTokenExchangeRequest,
@@ -45,6 +49,8 @@ import type {
   PromptTemplate,
   RejectSuggestion200,
   SetRoleBody,
+  SetStudentCreditsBody,
+  SetStudentCreditsResponse,
   StudentAccountInfo,
   StudentAiConfig,
   StudentInfo,
@@ -2262,6 +2268,251 @@ export const useDeleteStudentAccount = <
 };
 
 /**
+ * @summary Create a group of student accounts with generated login names and PINs
+ */
+export const getCreateStudentGroupUrl = () => {
+  return `/api/admin/student-groups`;
+};
+
+export const createStudentGroup = async (
+  createStudentGroupBody: CreateStudentGroupBody,
+  options?: RequestInit,
+): Promise<CreatedStudentGroupResponse> => {
+  return customFetch<CreatedStudentGroupResponse>(getCreateStudentGroupUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createStudentGroupBody),
+  });
+};
+
+export const getCreateStudentGroupMutationOptions = <
+  TError = ErrorType<CreateStudentGroup409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    TError,
+    { data: BodyType<CreateStudentGroupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createStudentGroup>>,
+  TError,
+  { data: BodyType<CreateStudentGroupBody> },
+  TContext
+> => {
+  const mutationKey = ["createStudentGroup"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    { data: BodyType<CreateStudentGroupBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createStudentGroup(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateStudentGroupMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createStudentGroup>>
+>;
+export type CreateStudentGroupMutationBody = BodyType<CreateStudentGroupBody>;
+export type CreateStudentGroupMutationError = ErrorType<CreateStudentGroup409>;
+
+/**
+ * @summary Create a group of student accounts with generated login names and PINs
+ */
+export const useCreateStudentGroup = <
+  TError = ErrorType<CreateStudentGroup409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createStudentGroup>>,
+    TError,
+    { data: BodyType<CreateStudentGroupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createStudentGroup>>,
+  TError,
+  { data: BodyType<CreateStudentGroupBody> },
+  TContext
+> => {
+  return useMutation(getCreateStudentGroupMutationOptions(options));
+};
+
+/**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+export const getGetTeacherLibraryUrl = () => {
+  return `/api/teacher-workspace/library`;
+};
+
+export const getTeacherLibrary = async (
+  options?: RequestInit,
+): Promise<LibraryFile[]> => {
+  return customFetch<LibraryFile[]>(getGetTeacherLibraryUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetTeacherLibraryQueryKey = () => {
+  return [`/api/teacher-workspace/library`] as const;
+};
+
+export const getGetTeacherLibraryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTeacherLibrary>>,
+  TError = ErrorType<ErrorEnvelope>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTeacherLibraryQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getTeacherLibrary>>
+  > = ({ signal }) => getTeacherLibrary({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetTeacherLibraryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTeacherLibrary>>
+>;
+export type GetTeacherLibraryQueryError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Library programs and prompts as workspace files (teacher workspace only)
+ */
+
+export function useGetTeacherLibrary<
+  TData = Awaited<ReturnType<typeof getTeacherLibrary>>,
+  TError = ErrorType<ErrorEnvelope>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTeacherLibrary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetTeacherLibraryQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const getResetTeacherFileUrl = (id: number) => {
+  return `/api/teacher-workspace/files/${id}/reset`;
+};
+
+export const resetTeacherFile = async (
+  id: number,
+  options?: RequestInit,
+): Promise<ProjectFile> => {
+  return customFetch<ProjectFile>(getResetTeacherFileUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getResetTeacherFileMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetTeacherFile>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["resetTeacherFile"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return resetTeacherFile(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetTeacherFileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetTeacherFile>>
+>;
+
+export type ResetTeacherFileMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Put the current library text back into a teacher workspace file
+ */
+export const useResetTeacherFile = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetTeacherFile>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetTeacherFile>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getResetTeacherFileMutationOptions(options));
+};
+
+/**
  * @summary List all students with online status
  */
 export const getListStudentsUrl = () => {
@@ -2335,6 +2586,92 @@ export function useListStudents<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Set AI credits for all accounts of a group or for the whole class
+ */
+export const getSetStudentCreditsUrl = () => {
+  return `/api/admin/student-credits`;
+};
+
+export const setStudentCredits = async (
+  setStudentCreditsBody: SetStudentCreditsBody,
+  options?: RequestInit,
+): Promise<SetStudentCreditsResponse> => {
+  return customFetch<SetStudentCreditsResponse>(getSetStudentCreditsUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(setStudentCreditsBody),
+  });
+};
+
+export const getSetStudentCreditsMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    TError,
+    { data: BodyType<SetStudentCreditsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setStudentCredits>>,
+  TError,
+  { data: BodyType<SetStudentCreditsBody> },
+  TContext
+> => {
+  const mutationKey = ["setStudentCredits"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    { data: BodyType<SetStudentCreditsBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return setStudentCredits(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetStudentCreditsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setStudentCredits>>
+>;
+export type SetStudentCreditsMutationBody = BodyType<SetStudentCreditsBody>;
+export type SetStudentCreditsMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Set AI credits for all accounts of a group or for the whole class
+ */
+export const useSetStudentCredits = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setStudentCredits>>,
+    TError,
+    { data: BodyType<SetStudentCreditsBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setStudentCredits>>,
+  TError,
+  { data: BodyType<SetStudentCreditsBody> },
+  TContext
+> => {
+  return useMutation(getSetStudentCreditsMutationOptions(options));
+};
 
 /**
  * @summary Set AI credits for a student

@@ -3,10 +3,11 @@ import { useAuth } from '@workspace/auth-web';
 import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { BookOpen, Sparkles, Code2, Users, GraduationCap, ShieldCheck } from 'lucide-react';
+import { Sparkles, Code2, Users, GraduationCap, ShieldCheck } from 'lucide-react';
 import { APP_VERSION } from '@/lib/version';
 import { useGetMyProfile, getGetMyProfileQueryKey } from '@workspace/api-client-react';
 import { setSessionType } from '@/lib/session-type';
+import { Logo } from '@/components/Logo';
 import { useTranslation } from '@/lib/i18n';
 
 const PIN_LENGTH = 6;
@@ -161,7 +162,7 @@ export default function Landing() {
         <nav className="flex items-center justify-between py-6">
           <div className="flex items-center gap-2">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
-              <BookOpen className="w-6 h-6" />
+              <Logo className="w-8 h-8" />
             </div>
             <span className="text-xl font-display font-bold text-foreground tracking-tight">PyLearn</span>
             <span className="text-[10px] text-muted-foreground font-mono self-center">{APP_VERSION}</span>
@@ -199,12 +200,16 @@ export default function Landing() {
 
               <div className="space-y-3">
                 <Input
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder={t('landing.student_name_placeholder')}
                   value={studentName}
                   onChange={e => setStudentName(e.target.value)}
                   className="text-center"
                   onKeyDown={e => e.key === 'Enter' && handleStudentLogin()}
                 />
+                <p className="text-sm font-medium text-center text-muted-foreground">{t('landing.student_pin_label')}</p>
                 <PinInput
                   value={pin}
                   onChange={setPin}

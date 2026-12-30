@@ -51,7 +51,7 @@ Three modes configurable per classroom: Chat (explains concepts), Suggestion (hi
 **Status:** Complete
 **Source:** `src/artifacts/pylearn/src/pages/`
 
-Account management (PIN-based student login), real-time workspace monitoring, AI settings, image uploads, library reference tab.
+Account management (PIN-based student login, whole groups at once with printable login cards), real-time workspace monitoring, AI settings, image uploads, library reference tab.
 
 ### Multilingual UI (i18n)
 **Status:** Complete

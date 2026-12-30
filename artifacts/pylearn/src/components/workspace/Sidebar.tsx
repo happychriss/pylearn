@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useWorkspaceStore } from '@/store/workspace';
-import { useCreateFile, useDeleteFile } from '@workspace/api-client-react';
-import { FileCode, Plus, Trash2, File as FileIcon, Image, Upload, MessageCircle, Loader2 } from 'lucide-react';
+import { useCreateFile, useDeleteFile, type LibraryFile, type ProjectFile } from '@workspace/api-client-react';
+import { FileCode, Plus, Trash2, File as FileIcon, Image, Upload, MessageCircle, Loader2, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from '../ui/dialog';
@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast';
 import { shadowedModuleName } from '@/lib/module-names';
 import { getSessionType } from '@/lib/session-type';
 import { useTranslation } from '@/lib/i18n';
+import { matchesFileSearch, SHOW_PREFIX, teacherFileSections } from '@/lib/teacher-files';
 
 interface UploadedImage {
   filename: string;
@@ -19,9 +20,12 @@ interface SidebarProps {
   onFileSelect?: () => void;
   aiMode?: string;
   onPromptSelect?: (content: string) => void;
+  /** Teacher workspace only: groups the list and offers the original text of library files. */
+  library?: LibraryFile[];
+  onResetFile?: (file: ProjectFile) => Promise<void>;
 }
 
-export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) {
+export function Sidebar({ onFileSelect, aiMode, onPromptSelect, library, onResetFile }: SidebarProps) {
   const { t } = useTranslation();
   const { openFiles, activeFileId, setActiveFile, unsavedChanges } = useWorkspaceStore();
   const createFile = useCreateFile();
@@ -48,6 +52,10 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
     }
   }, [openFiles, deletingFileId]);
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; filename: string } | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [search, setSearch] = useState('');
+  const isSearching = !!library && search.trim() !== '';
+  const [resetTarget, setResetTarget] = useState<ProjectFile | null>(null);
   const [images, setImages] = useState<UploadedImage[]>([]);
   const [uploading, setUploading] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -124,6 +132,7 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
     setIsDialogOpen(false);
     setNewFilename('');
     setCreateError('');
+    setSearch(''); // otherwise the new file could be filtered out
     setCreatingFile(true);
     setPendingFilename(name);
     createFile.mutate({ data: { filename: name, content: `${t('ui.new_file')}\n` } }, {
@@ -133,6 +142,80 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
       },
       onError: () => { setCreatingFile(false); setPendingFilename(null); },
     });
+  };
+
+  const renderFile = (file: ProjectFile) => {
+    const isDirty = unsavedChanges[file.id] !== undefined;
+    const isActive = activeFileId === file.id;
+    const libraryItem = library?.find(item => item.filename === file.filename);
+    const original = libraryItem?.content;
+    const isChanged = original !== undefined && (unsavedChanges[file.id] ?? file.content) !== original;
+    const isPrompt = file.filename.endsWith('.prompt');
+    const fullName = isPrompt ? file.filename.replace(/\.prompt$/, '') : file.filename;
+    // Under the "To show" heading the prefix only pushes the telling part out of view.
+    const displayName = library && (!libraryItem || libraryItem.teacherOnly) ? fullName.replace(SHOW_PREFIX, '') : fullName;
+
+    return (
+      <div
+        key={file.id}
+        onClick={() => {
+          if (isPrompt && onPromptSelect) {
+            onPromptSelect(file.content);
+          } else {
+            setActiveFile(file.id);
+            onFileSelect?.();
+          }
+        }}
+        className={`flex items-center justify-between ${library ? 'pl-3 pr-1 min-h-8 py-1' : 'px-3 py-2'} rounded-lg cursor-pointer transition-colors group ${
+          isActive && !isPrompt
+            ? 'bg-primary/10 text-primary font-medium'
+            : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+        }`}
+      >
+        <div className="flex items-center gap-2 overflow-hidden">
+          {isPrompt ? (
+            <MessageCircle className="w-4 h-4 shrink-0 text-accent" />
+          ) : (
+            <FileCode className={`w-4 h-4 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
+          )}
+          <span className="truncate text-sm" title={fullName}>{displayName}</span>
+          {isDirty && !isPrompt && <span className="w-2 h-2 rounded-full bg-accent shrink-0" />}
+        </div>
+        {original !== undefined ? (
+          // A library file always comes back, so offer its original text instead of deleting it.
+          isChanged && onResetFile && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="w-6 h-6 shrink-0"
+              title={t('sidebar.reset_title')}
+              aria-label={`${t('sidebar.reset_title')}: ${fullName}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setResetTarget(file);
+              }}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </Button>
+          )
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className={`w-6 h-6 hover:bg-destructive/10 hover:text-destructive ${deletingFileId === file.id ? 'opacity-100' : library ? 'hidden group-hover:inline-flex focus-visible:inline-flex' : 'opacity-0 group-hover:opacity-100'} ${isActive ? 'text-primary' : ''}`}
+            disabled={deletingFileId === file.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              setDeleteTarget({ id: file.id, filename: file.filename });
+            }}
+          >
+            {deletingFileId === file.id
+              ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              : <Trash2 className="w-3.5 h-3.5" />}
+          </Button>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -169,6 +252,31 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
         </Dialog>}
       </div>
       
+      {library && (
+        <div className="relative px-2 pt-2 shrink-0">
+          <Search className="absolute left-4 top-1/2 mt-1 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+          <Input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => e.key === 'Escape' && setSearch('')}
+            placeholder={t('sidebar.search_placeholder')}
+            aria-label={t('sidebar.search_placeholder')}
+            className="h-8 pl-7 pr-7 text-sm"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              title={t('sidebar.search_clear')}
+              aria-label={t('sidebar.search_clear')}
+              className="absolute right-3.5 top-1/2 mt-1 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
         {(() => {
           const isChatMode = aiMode === 'chat';
@@ -195,62 +303,35 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
             );
           }
 
+          const visibleFiles = isSearching ? filteredFiles.filter(f => matchesFileSearch(f.filename, search)) : filteredFiles;
+
           return <>
+            {isSearching && visibleFiles.length === 0 && (
+              <p className="p-4 text-center text-sm text-muted-foreground">{t('sidebar.search_none')}</p>
+            )}
             {creatingFile && !isChatMode && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                 <span className="truncate text-sm italic">{t('sidebar.creating')}</span>
               </div>
             )}
-            {filteredFiles.map(file => {
-            const isDirty = unsavedChanges[file.id] !== undefined;
-            const isActive = activeFileId === file.id;
-            const isPrompt = file.filename.endsWith('.prompt');
-            const displayName = isPrompt ? file.filename.replace(/\.prompt$/, '') : file.filename;
-
-            return (
-              <div
-                key={file.id}
-                onClick={() => {
-                  if (isPrompt && onPromptSelect) {
-                    onPromptSelect(file.content);
-                  } else {
-                    setActiveFile(file.id);
-                    onFileSelect?.();
-                  }
-                }}
-                className={`flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors group ${
-                  isActive && !isPrompt
-                    ? 'bg-primary/10 text-primary font-medium'
-                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-                }`}
-              >
-                <div className="flex items-center gap-2 overflow-hidden">
-                  {isPrompt ? (
-                    <MessageCircle className="w-4 h-4 shrink-0 text-accent" />
-                  ) : (
-                    <FileCode className={`w-4 h-4 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
-                  )}
-                  <span className="truncate text-sm" title={displayName}>{displayName}</span>
-                  {isDirty && !isPrompt && <span className="w-2 h-2 rounded-full bg-accent shrink-0" />}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={`w-6 h-6 hover:bg-destructive/10 hover:text-destructive ${deletingFileId === file.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} ${isActive ? 'text-primary' : ''}`}
-                  disabled={deletingFileId === file.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteTarget({ id: file.id, filename: file.filename });
-                  }}
-                >
-                  {deletingFileId === file.id
-                    ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    : <Trash2 className="w-3.5 h-3.5" />}
-                </Button>
-              </div>
-            );
-            })}
+            {library
+              ? teacherFileSections(visibleFiles, library).map(({ section, files }) => (
+                  <div key={section} className="space-y-0.5 pb-2">
+                    <button
+                      type="button"
+                      aria-expanded={isSearching || !collapsed[section]}
+                      onClick={() => setCollapsed(prev => ({ ...prev, [section]: !prev[section] }))}
+                      className="w-full flex items-center gap-1 px-1 py-1 text-xs font-semibold text-sidebar-foreground/70 hover:text-sidebar-foreground"
+                    >
+                      <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${collapsed[section] && !isSearching ? '-rotate-90' : ''}`} />
+                      <span className="truncate">{t(`sidebar.section_${section}${isChatMode ? '_prompts' : ''}`)}</span>
+                      <span className="font-normal opacity-70">({files.length})</span>
+                    </button>
+                    {(isSearching || !collapsed[section]) && files.map(renderFile)}
+                  </div>
+                ))
+              : filteredFiles.map(renderFile)}
           </>;
         })()}
       </div>
@@ -283,6 +364,27 @@ export function Sidebar({ onFileSelect, aiMode, onPromptSelect }: SidebarProps) 
               }}
             >
               {t('common.delete')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset confirmation dialog (teacher workspace) */}
+      <Dialog open={!!resetTarget} onOpenChange={(open) => { if (!open) setResetTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('sidebar.reset_title')}</DialogTitle>
+            <DialogDescription>{t('sidebar.reset_desc', { filename: resetTarget?.filename ?? '' })}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetTarget(null)}>{t('common.cancel')}</Button>
+            <Button
+              onClick={() => {
+                if (resetTarget) void onResetFile?.(resetTarget);
+                setResetTarget(null);
+              }}
+            >
+              {t('sidebar.reset_btn')}
             </Button>
           </DialogFooter>
         </DialogContent>

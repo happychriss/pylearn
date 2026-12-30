@@ -73,10 +73,12 @@ const DEFAULT_PROGRAM_CONTENT = 'print("Willkommen!")\n';
 
 // The program a new student starts with: `hello_world.py` if the library has it,
 // otherwise the first program by filename (e.g. `01_...py` of a numbered course).
+// Programs for the teacher only are never given to a student.
 async function findStarterProgram() {
   const programs = await db
     .select()
     .from(programTemplatesTable)
+    .where(eq(programTemplatesTable.teacherOnly, false))
     .orderBy(programTemplatesTable.filename, programTemplatesTable.id);
   return programs.find((p) => p.filename === DEFAULT_PROGRAM_FILENAME) ?? programs[0];
 }
@@ -84,7 +86,8 @@ async function findStarterProgram() {
 // Called when a teacher/admin logs in, so every new student has a program to receive.
 // A library with its own programs is left alone.
 async function ensureDefaultProgram(adminId: string) {
-  if (await findStarterProgram()) return;
+  const [anyProgram] = await db.select({ id: programTemplatesTable.id }).from(programTemplatesTable).limit(1);
+  if (anyProgram) return;
 
   await db.insert(programTemplatesTable).values({
     filename: DEFAULT_PROGRAM_FILENAME,
@@ -339,7 +342,9 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     return;
   }
 
-  const { displayName, pin } = parsed.data;
+  // Children may type a capital letter or a trailing space; neither should matter.
+  const { pin } = parsed.data;
+  const displayName = parsed.data.displayName.trim();
 
   const clientIp = req.ip || req.socket.remoteAddress || "unknown";
   const rateLimitKey = `${clientIp}:${displayName.toLowerCase()}`;
@@ -411,7 +416,8 @@ router.post("/auth/student-login", async (req: Request, res: Response) => {
     .from(filesTable)
     .where(eq(filesTable.userId, user.id));
 
-  if (existingFiles.length === 0) {
+  // Prompts assigned before the first login do not count: the editor would stay empty.
+  if (existingFiles.every((f) => f.filename.endsWith(".prompt"))) {
     // Never a blank editor: fall back to the built-in content if the library is empty.
     const starter = await findStarterProgram();
 

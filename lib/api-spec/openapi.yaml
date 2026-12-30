@@ -501,6 +501,78 @@ paths:
                     type: boolean
                 required:
                   - success
+  /admin/student-groups:
+    post:
+      tags: [admin]
+      operationId: createStudentGroup
+      summary: Create a group of student accounts with generated login names and PINs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentGroupBody'
+      responses:
+        '201':
+          description: Group created, with one name and PIN per account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedStudentGroupResponse'
+        '409':
+          description: A group with this name already exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+  /teacher-workspace/library:
+    get:
+      tags: [files]
+      operationId: getTeacherLibrary
+      summary: Library programs and prompts as workspace files (teacher workspace only)
+      responses:
+        '200':
+          description: Current library text per file name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LibraryFile'
+        '403':
+          description: Not the teacher workspace account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /teacher-workspace/files/{id}/reset:
+    post:
+      tags: [files]
+      operationId: resetTeacherFile
+      summary: Put the current library text back into a teacher workspace file
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: File with the library text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectFile'
+        '404':
+          description: The library has no file with this name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /admin/class-roster:
     get:
       tags: [admin]
@@ -515,6 +587,30 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/StudentInfo'
+  /admin/student-credits:
+    patch:
+      tags: [admin]
+      operationId: setStudentCredits
+      summary: Set AI credits for all accounts of a group or for the whole class
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetStudentCreditsBody'
+      responses:
+        '200':
+          description: Credits set. The teacher workspace account is never changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetStudentCreditsResponse'
+        '404':
+          description: No student accounts to change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /admin/students/{id}/credits:
     patch:
       tags: [admin]
@@ -918,6 +1014,17 @@ components:
         updatedAt:
           type: string
           format: date-time
+    LibraryFile:
+      type: object
+      required: [filename, content, teacherOnly]
+      properties:
+        teacherOnly:
+          type: boolean
+          description: Only for the teacher to show, cannot be assigned to students
+        filename:
+          type: string
+        content:
+          type: string
     CreateFileBody:
       type: object
       required: [filename]
@@ -1096,6 +1203,34 @@ components:
         createdAt:
           type: string
           format: date-time
+    CreateStudentGroupBody:
+      type: object
+      required: [name, count]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        count:
+          type: integer
+          minimum: 1
+          maximum: 40
+        aiCredits:
+          type: integer
+          description: AI credits each account starts with
+          minimum: 0
+          maximum: 100
+          default: 10
+    CreatedStudentGroupResponse:
+      type: object
+      required: [name, students]
+      properties:
+        name:
+          type: string
+        students:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreatedStudentResponse'
     StudentAccountInfo:
       type: object
       required: [id, displayName, pin, isPaused, aiCredits, createdAt, isOnline, hasHelpRequest]
@@ -1104,6 +1239,8 @@ components:
           type: string
         displayName:
           type: string
+        groupName:
+          type: [string, 'null']
         pin:
           type: string
         isPaused:
@@ -1183,6 +1320,30 @@ components:
         aiCredits:
           type: integer
           minimum: 0
+          maximum: 100
+    SetStudentCreditsBody:
+      type: object
+      required: [scope, aiCredits]
+      properties:
+        scope:
+          type: string
+          enum: [all, group]
+        groupName:
+          type: string
+          description: Required when scope is group
+          minLength: 1
+        aiCredits:
+          type: integer
+          minimum: 0
+          maximum: 100
+    SetStudentCreditsResponse:
+      type: object
+      required: [updated, aiCredits]
+      properties:
+        updated:
+          type: integer
+        aiCredits:
+          type: integer
     UpdateStudentCreditsResponse:
       type: object
       required: [id, aiCredits]
